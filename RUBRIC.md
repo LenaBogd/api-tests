@@ -1,59 +1,22 @@
-# Grading Rubric for Task 10
+# Rubric for Grading Task 20
+## Get Available Zip Codes and Add More to the List
 
-### Total Points: 100
+### 1. **Test Coverage (40 Points Total)**
+   1. **Test Cases for Scenario #1 (10 Points)**: Ensure that test cases thoroughly cover the retrieval of available zip codes, including authorization checks and verification of the correct response code.
+   2. **Test Cases for Scenario #2 (10 Points)**: Develop test cases to validate the process of adding new zip codes, confirming successful additions and correct response codes.
+   3. **Test Cases for Scenario #3 (10 Points)**: Create test cases that address handling duplicate zip codes within the available list, ensuring duplicates are not present after the operation.
+   4. **Test Cases for Scenario #4 (10 Points)**: Develop test cases for managing duplicate zip codes between available and used lists, ensuring no duplicates exist post-operation.
 
-## **1. Understanding Endpoints (10 points)**
-- 10 points: Thoroughly reads and understands all endpoints from the Swagger UI.
-- 7 points: Reads and understands most endpoints, minor misunderstandings.
-- 4 points: Reads but only partially understands the endpoints.
-- 0 points: Does not read or understand the endpoints.
+### 2. **Bug Reporting (20 Points Total)**
+   1. **Clarity and Completeness (10 Points)**: Bug reports should be clear and comprehensive, including detailed steps to reproduce the issue, actual versus expected results, and logs if available.
+   2. **Identification of Issues (10 Points)**: Accurately identify and document all issues discovered during testing, providing complete and precise information.
 
-## **2. Project Setup (15 points)**
-- 15 points: Correctly sets up Maven or Gradle project with all required dependencies.
-- 10 points: Sets up the project but misses one non-essential dependency.
-- 5 points: Sets up the project but misses multiple dependencies or includes incorrect ones.
-- 0 points: Fails to set up the project correctly.
+### 3. **Documentation and Use of Swagger (10 Points Total)**
+   1. **Alignment with Swagger Documentation (10 Points)**: Ensure that test cases align with the Swagger documentation, demonstrating an understanding of the endpoints and parameters.
 
-## **3. Dependency Management (10 points)**
-- 10 points: Includes all required dependencies: Apache HttpClient, Junit5/TestNG, Jackson, and any other necessary dependencies.
-- 7 points: Includes most required dependencies but misses one.
-- 4 points: Includes some dependencies but misses more than one.
-- 0 points: Includes few or none of the required dependencies.
+### 4. **Code Quality and Organization (20 Points Total)**
+   1. **Readability and Maintainability (10 Points)**: The test code should be well-organized, with clear naming conventions and comments where necessary, enhancing readability and ease of maintenance.
+   2. **Reusability and Modularity (10 Points)**: Ensure that the test code is modular and reusable, minimizing duplication and promoting maintainability through well-structured components and functions.
 
-## **4. Singleton Class Implementation (15 points)**
-- 15 points: Correctly implements a singleton class for accessing tokens with appropriate initialization (eager or lazy) based on justified decision.
-- 10 points: Implements a singleton class with correct initialization but lacks justification.
-- 7 points: Implements a singleton class but with improper initialization.
-- 4 points: Partially implements the singleton class.
-- 0 points: Does not implement the singleton class.
-
-## **5. Token Retrieval Logic (15 points)**
-- 15 points: Develops robust client code to retrieve bearer tokens for both read and write scopes.
-- 10 points: Develops client code that retrieves tokens but has minor issues.
-- 7 points: Develops client code that retrieves tokens but has significant issues.
-- 4 points: Develops incomplete client code for token retrieval.
-- 0 points: Does not develop client code for token retrieval.
-
-## **6. Scenario #1 Implementation (10 points)**
-- 10 points: Correctly sends POST request to `/oauth/token` with all specified parameters for write scope and retrieves token.
-- 7 points: Sends POST request with minor issues in parameters or token retrieval.
-- 4 points: Sends POST request with major issues in parameters or token retrieval.
-- 0 points: Fails to implement Scenario #1 correctly.
-
-## **7. Scenario #2 Implementation (10 points)**
-- 10 points: Correctly sends POST request to `/oauth/token` with all specified parameters for read scope and retrieves token.
-- 7 points: Sends POST request with minor issues in parameters or token retrieval.
-- 4 points: Sends POST request with major issues in parameters or token retrieval.
-- 0 points: Fails to implement Scenario #2 correctly.
-
-## **8. Code Quality and Documentation (5 points)**
-- 5 points: Code is well-written, clean, and includes comments/documentation explaining the logic.
-- 3 points: Code is mostly clean but lacks some comments/documentation.
-- 1 point: Code is poorly written and lacks comments/documentation.
-- 0 points: Code is difficult to read and understand with no comments/documentation.
-
-## **9. Adherence to Requirements (10 points)**
-- 10 points: Fully adheres to all specified requirements of the task.
-- 7 points: Adheres to most requirements but misses one or two minor details.
-- 4 points: Adheres to some requirements but misses several details.
-- 0 points: Fails to adhere to most requirements.
+### 5. **Execution and Result Validation (10 Points Total)**
+   1. **Accurate Execution and Result Validation (10 Points)**: Tests should be executed correctly, and results must be validated against expectations, demonstrating a comprehensive understanding of the application's zip code functionality.
