@@ -2,11 +2,13 @@ package com.coherentsolutions.java.restapi.testing;
 import org.apache.http.HttpResponse;
 import org.apache.http.NameValuePair;
 import org.apache.http.client.entity.UrlEncodedFormEntity;
+import org.apache.http.client.methods.CloseableHttpResponse;
 import org.apache.http.client.methods.HttpPost;
 import org.apache.http.impl.client.CloseableHttpClient;
 import org.apache.http.impl.client.HttpClients;
 import org.apache.http.message.BasicNameValuePair;
 import org.apache.http.util.EntityUtils;
+import org.apache.http.HttpHeaders;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -22,37 +24,42 @@ import org.apache.http.impl.auth.BasicScheme;
 public class OAuthClient {
     private final CloseableHttpClient httpClient;
     private final ObjectMapper objectMapper;
+    private static volatile OAuthClient instance;
 
     private static final String USERNAME = "0oa157tvtugfFXEhU4x7";
     private static final String PASSWORD = "X7eBCXqlFC7x-mjxG5H91IRv_Bqe1oq7ZwXNA8aq";
+    private final String baseUrl;
 
-    public OAuthClient() {
-        CredentialsProvider credentialsProvider =
-                new BasicCredentialsProvider();
+    public enum Scope {
+        READ("read"), WRITE("write");
+        private final String value;
+	    Scope(String value) { this.value = value; }
+	    public String value() { return value; }
+	    }
 
-        credentialsProvider.setCredentials(
-                AuthScope.ANY,
-                new UsernamePasswordCredentials(
-                        USERNAME,
-                        PASSWORD
-                )
-        );
-
-        this.httpClient =
-                HttpClients.custom()
-                        .setDefaultCredentialsProvider(credentialsProvider)
-                        .build();
+    public OAuthClient(String baseUrl) {
+        this.baseUrl = baseUrl;
+        this.httpClient = HttpClients.createDefault();
         this.objectMapper = new ObjectMapper();
     }
 
-    public String generateToken(String scope) {
+    public static OAuthClient getInstance(String baseUrl) {
+        if (instance == null) {
+            synchronized (OAuthClient.class) {
+                if (instance == null) {instance = new OAuthClient(baseUrl);}
+            }
+        }
+        return instance;
+    }
+
+    public String generateToken(Scope scope) {
         try {
-            HttpPost post =
-                    new HttpPost("http://localhost:49000/oauth/token");
+            HttpPost post = new HttpPost(baseUrl + "/oauth/token");
 
             UsernamePasswordCredentials credentials =
                     new UsernamePasswordCredentials(USERNAME, PASSWORD);
 
+            post.setHeader(HttpHeaders.CONTENT_TYPE, "application/x-www-form-urlencoded");
             post.addHeader(
                     new BasicScheme().authenticate(
                             credentials,
@@ -73,7 +80,7 @@ public class OAuthClient {
             params.add(
                     new BasicNameValuePair(
                             "scope",
-                            scope
+                            scope.value()
                     )
             );
 
@@ -84,39 +91,35 @@ public class OAuthClient {
                     )
             );
 
-            HttpResponse response =
-                    httpClient.execute(post);
-
-            String json = EntityUtils.toString(
-                    response.getEntity(),
-                    StandardCharsets.UTF_8
-            );
-
-            int statusCode =
-                    response.getStatusLine().getStatusCode();
-
-            if (statusCode != 200) {
-                throw new RuntimeException(
-                        "Token request failed. Status: "
-                                + statusCode
-                                + ", response: "
-                                + json
+            try (CloseableHttpResponse response = httpClient.execute(post)) {
+                String json = EntityUtils.toString(
+                        response.getEntity(),
+                        StandardCharsets.UTF_8
                 );
-            }
 
-            TokenResponse tokenResponse =
-                    objectMapper.readValue(
-                            json,
-                            TokenResponse.class
+                int statusCode =
+                        response.getStatusLine().getStatusCode();
+
+                if (statusCode != 200) {
+                    throw new RuntimeException(
+                            "Token request failed. Status: "
+                                    + statusCode
+                                    + ", response: "
+                                    + json
                     );
+                }
 
-            return tokenResponse.getAccessToken();
+                TokenResponse tokenResponse =
+                        objectMapper.readValue(
+                                json,
+                                TokenResponse.class
+                        );
 
+                return tokenResponse.getAccessToken();
+
+            }
         } catch (Exception e) {
-            throw new RuntimeException(
-                    "Cannot get token response",
-                    e
-            );
+                throw new IllegalStateException("Token request failed", e);
+            }
         }
     }
-}
