@@ -5,33 +5,53 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 @JsonIgnoreProperties(ignoreUnknown = true)
 public class TokenResponse {
 
-    @JsonProperty("access_token")
-    private String accessToken;
+    private final String accessToken;
+    private final String tokenType;
+    private final Long expiresIn;
+    private final String scope;
 
-    @JsonProperty("token_type")
-    private String tokenType;
-
-    @JsonProperty("expires_in")
-    private long expiresIn;
-
-    @JsonProperty("scope")
-    private String scope;
-
-    public TokenResponse() {
-        // default constructor for Jackson
+    @com.fasterxml.jackson.annotation.JsonCreator
+    public TokenResponse(
+            @JsonProperty("access_token") String accessToken,
+            @JsonProperty("token_type") String tokenType,
+            @JsonProperty("expires_in") Long expiresIn,
+            @JsonProperty("scope") String scope
+    ) {
+        this.accessToken = accessToken;
+        this.tokenType = tokenType;
+        this.expiresIn = expiresIn;
+        this.scope = scope;
     }
 
-    public String getAccessToken() { return accessToken; }
-    public void setAccessToken(String accessToken) { this.accessToken = accessToken; }
+    public String getAccessToken() {
+        return accessToken;
+    }
 
-    public String getTokenType() { return tokenType; }
-    public void setTokenType(String tokenType) { this.tokenType = tokenType; }
+    public String getTokenType() {
+        return tokenType;
+    }
 
-    public long getExpiresIn() { return expiresIn; }
-    public void setExpiresIn(long expiresIn) { this.expiresIn = expiresIn; }
+    public Long getExpiresIn() {
+        return expiresIn;
+    }
 
-    public String getScope() { return scope; }
-    public void setScope(String scope) { this.scope = scope; }
+    public String getScope() {
+        return scope;
+    }
+
+    @Override
+    public String toString() {
+        return "TokenResponse{" +
+                "accessToken=" + (accessToken == null ? "null" : "***") +
+                ", tokenType='" + tokenType + '\'' +
+                ", expiresIn=" + expiresIn +
+                ", scope='" + scope + '\'' +
+                '}';
+    }
+
+    public boolean hasAccessToken() {
+        return accessToken != null && !accessToken.isBlank();
+    }
 }
 
 

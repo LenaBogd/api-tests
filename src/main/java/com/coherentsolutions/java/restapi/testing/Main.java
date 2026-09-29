@@ -3,7 +3,7 @@ package com.coherentsolutions.java.restapi.testing;
 //TIP To <b>Run</b> code, press <shortcut actionId="Run"/> or
 // click the <icon src="AllIcons.Actions.Execute"/> icon in the gutter.
 public class Main {
-
+    private static final String BASE_URL = "http://localhost:49000";
     private static String maskToken(String token) {
         if (token == null) return "null";
         int prefix = Math.min(6, token.length());
@@ -11,17 +11,15 @@ public class Main {
     }
 
     public static void main(String[] args) {
-        try {
-            TokenManager tokenManager = TokenManager.getInstance();
-
+        try (TokenManager tokenManager = new TokenManager(BASE_URL)) {
             String writeToken = tokenManager.getWriteToken();
             String readToken = tokenManager.getReadToken();
-
             System.out.println("WRITE TOKEN: " + maskToken(writeToken));
             System.out.println("READ TOKEN: " + maskToken(readToken));
-            } catch (Exception e) {
-                      System.err.println("Failed to obtain tokens: " + e.getMessage());
-                        System.exit(1);
-            }
+        }
+           catch (Exception e) {
+                     System.err.println("Failed to obtain tokens: " + e.getMessage());
+                      System.exit(1);
+           }
     }
 }

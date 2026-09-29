@@ -1,26 +1,17 @@
 package com.coherentsolutions.java.restapi.testing;
+import java.io.Closeable;
+import java.io.IOException;
 
-public class TokenManager {
+public class TokenManager implements Closeable{
     private final OAuthClient oauthClient;
-
     private String readToken;
     private String writeToken;
-    private final String baseUrl = "http://localhost:49000";
 
-    private TokenManager() {
+    /**
+     * Visible for testing: allows injecting a fake/mocked OAuthClient.
+     */
+    public TokenManager(String baseUrl) {
         this.oauthClient = new OAuthClient(baseUrl);
-    }
-
-    TokenManager(OAuthClient oauthClient) {
-        this.oauthClient = oauthClient;
-    }
-
-    private static class Holder {
-        private static final TokenManager INSTANCE = new TokenManager();
-    }
-
-    public static TokenManager getInstance() {
-        return Holder.INSTANCE;
     }
 
     /**
@@ -46,5 +37,10 @@ public class TokenManager {
     public synchronized void clearTokens() {
         readToken = null;
         writeToken = null;
+    }
+
+    @Override
+    public void close() throws IOException {
+        oauthClient.close();
     }
 }

@@ -1,5 +1,4 @@
 package com.coherentsolutions.java.restapi.testing;
-import org.apache.http.HttpResponse;
 import org.apache.http.NameValuePair;
 import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.methods.CloseableHttpResponse;
@@ -15,27 +14,39 @@ import java.util.ArrayList;
 import java.util.List;
 import com.fasterxml.jackson.databind.ObjectMapper;
 
-import org.apache.http.auth.AuthScope;
 import org.apache.http.auth.UsernamePasswordCredentials;
-import org.apache.http.client.CredentialsProvider;
-import org.apache.http.impl.client.BasicCredentialsProvider;
 import org.apache.http.impl.auth.BasicScheme;
+import java.io.Closeable;
+import java.io.IOException;
 
-public class OAuthClient {
+public class OAuthClient implements Closeable {
     private final CloseableHttpClient httpClient;
     private final ObjectMapper objectMapper;
-    private static volatile OAuthClient instance;
 
-    private static final String USERNAME = "0oa157tvtugfFXEhU4x7";
-    private static final String PASSWORD = "X7eBCXqlFC7x-mjxG5H91IRv_Bqe1oq7ZwXNA8aq";
     private final String baseUrl;
+    private static final String TOKEN_PATH = "/oauth/token";
+    private static final String GRANT_TYPE_CLIENT_CREDENTIALS = "client_credentials";
+    private static final String FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+
+    @Override
+    public void close() throws IOException {
+        httpClient.close();
+    }
 
     public enum Scope {
-        READ("read"), WRITE("write");
+        READ("read"),
+        WRITE("write");
+
         private final String value;
-	    Scope(String value) { this.value = value; }
-	    public String value() { return value; }
-	    }
+
+        Scope(String value) {
+            this.value = value;
+        }
+
+        public String value() {
+            return value;
+        }
+    }
 
     public OAuthClient(String baseUrl) {
         this.baseUrl = baseUrl;
@@ -43,23 +54,25 @@ public class OAuthClient {
         this.objectMapper = new ObjectMapper();
     }
 
-    public static OAuthClient getInstance(String baseUrl) {
-        if (instance == null) {
-            synchronized (OAuthClient.class) {
-                if (instance == null) {instance = new OAuthClient(baseUrl);}
-            }
+    private static String envOrThrow(String key) {
+        String v = System.getenv(key);
+        if (v == null || v.isBlank()) {
+            throw new IllegalStateException("Missing environment variable: " + key);
         }
-        return instance;
+        return v;
     }
+
+    private static final String CLIENT_ID = envOrThrow("OAUTH_CLIENT_ID");
+    private static final String CLIENT_SECRET = envOrThrow("OAUTH_CLIENT_SECRET");
 
     public String generateToken(Scope scope) {
         try {
-            HttpPost post = new HttpPost(baseUrl + "/oauth/token");
+            HttpPost post = new HttpPost(baseUrl + TOKEN_PATH);
 
             UsernamePasswordCredentials credentials =
-                    new UsernamePasswordCredentials(USERNAME, PASSWORD);
+                    new UsernamePasswordCredentials(CLIENT_ID, CLIENT_SECRET);
 
-            post.setHeader(HttpHeaders.CONTENT_TYPE, "application/x-www-form-urlencoded");
+            post.setHeader(HttpHeaders.CONTENT_TYPE, FORM_CONTENT_TYPE);
             post.addHeader(
                     new BasicScheme().authenticate(
                             credentials,
@@ -73,7 +86,7 @@ public class OAuthClient {
             params.add(
                     new BasicNameValuePair(
                             "grant_type",
-                            "client_credentials"
+                            GRANT_TYPE_CLIENT_CREDENTIALS
                     )
             );
 
@@ -92,10 +105,8 @@ public class OAuthClient {
             );
 
             try (CloseableHttpResponse response = httpClient.execute(post)) {
-                String json = EntityUtils.toString(
-                        response.getEntity(),
-                        StandardCharsets.UTF_8
-                );
+                String json = response.getEntity() == null ? ""
+                        : EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
 
                 int statusCode =
                         response.getStatusLine().getStatusCode();
