@@ -8,12 +8,10 @@ import org.apache.http.impl.client.HttpClients;
 import org.apache.http.message.BasicNameValuePair;
 import org.apache.http.util.EntityUtils;
 import org.apache.http.HttpHeaders;
-
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
 import org.apache.http.auth.UsernamePasswordCredentials;
 import org.apache.http.impl.auth.BasicScheme;
 import java.io.Closeable;
@@ -27,6 +25,8 @@ public class OAuthClient implements Closeable {
     private static final String TOKEN_PATH = "/oauth/token";
     private static final String GRANT_TYPE_CLIENT_CREDENTIALS = "client_credentials";
     private static final String FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+    private final String clientId;
+    private final String clientSecret;
 
     @Override
     public void close() throws IOException {
@@ -50,6 +50,8 @@ public class OAuthClient implements Closeable {
 
     public OAuthClient(String baseUrl) {
         this.baseUrl = baseUrl;
+        this.clientId = envOrThrow("OAUTH_CLIENT_ID");
+        this.clientSecret = envOrThrow("OAUTH_CLIENT_SECRET");
         this.httpClient = HttpClients.createDefault();
         this.objectMapper = new ObjectMapper();
     }
@@ -62,15 +64,12 @@ public class OAuthClient implements Closeable {
         return v;
     }
 
-    private static final String CLIENT_ID = envOrThrow("OAUTH_CLIENT_ID");
-    private static final String CLIENT_SECRET = envOrThrow("OAUTH_CLIENT_SECRET");
-
-    public String generateToken(Scope scope) {
+    public TokenResponse requestToken(Scope scope) {
         try {
             HttpPost post = new HttpPost(baseUrl + TOKEN_PATH);
 
             UsernamePasswordCredentials credentials =
-                    new UsernamePasswordCredentials(CLIENT_ID, CLIENT_SECRET);
+                    new UsernamePasswordCredentials(clientId, clientSecret);
 
             post.setHeader(HttpHeaders.CONTENT_TYPE, FORM_CONTENT_TYPE);
             post.addHeader(
@@ -125,10 +124,15 @@ public class OAuthClient implements Closeable {
                                 json,
                                 TokenResponse.class
                         );
+                if (tokenResponse == null || !tokenResponse.hasAccessToken()) {
+                    throw new IllegalStateException(
+                            "OAuth response does not contain a valid access_token"
+                    );
+                }
 
-                return tokenResponse.getAccessToken();
-
+                return tokenResponse;
             }
+
         } catch (Exception e) {
                 throw new IllegalStateException("Token request failed", e);
             }

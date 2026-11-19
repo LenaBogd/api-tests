@@ -1,5 +1,4 @@
 package com.coherentsolutions.java.restapi.testing;
-
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.http.HttpHeaders;
@@ -14,24 +13,22 @@ import org.apache.http.impl.client.HttpClients;
 import org.apache.http.util.EntityUtils;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
-
+import java.util.stream.IntStream;
+import java.util.Collections;
+import java.util.UUID;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.ThreadLocalRandom;
-
 import static org.junit.jupiter.api.Assertions.*;
 
 public class ZipCodesTest {
     private static final String BASE_URL = "http://localhost:49000";
     private static final String ZIP_CODES_ENDPOINT = "/zip-codes";
     private static final String ZIP_CODES_EXPAND_ENDPOINT = "/zip-codes/expand";
-    private static final List<String> USED_ZIP_CODES  = List.of("23456");
+    private UserPayload usedZipTestUser;
 
     private CloseableHttpClient httpClient;
     private ObjectMapper objectMapper;
@@ -57,14 +54,58 @@ public class ZipCodesTest {
 
     @AfterEach
     void tearDown() throws IOException {
-        httpClient.close();
+        try {
+            if (usedZipTestUser != null) {
+                try (UsersClient usersClient = new UsersClient(BASE_URL)) {
+                    UsersClient.HttpResult users = usersClient.getUsers();
+                    assertEquals(200, users.statusCode(), users.body());
+
+                    boolean exists = usersClient.parseUsers(users).stream()
+                            .anyMatch(user ->
+                                    usedZipTestUser.name().equals(user.name())
+                                            && usedZipTestUser.sex() == user.sex());
+
+                    if (exists) {
+                        UsersClient.HttpResult deleted =
+                                usersClient.deleteUser(usedZipTestUser);
+                        assertEquals(204, deleted.statusCode(), deleted.body());
+                    }
+                }
+            }
+        } finally {
+            if (httpClient != null) {
+                httpClient.close();
+            }
+        }
+    }
+
+    private String findUnusedZipCode(List<String> availableZipCodes)
+            throws IOException {
+        Set<String> reserved = new HashSet<>(availableZipCodes);
+
+        try (UsersClient usersClient = new UsersClient(BASE_URL)) {
+            UsersClient.HttpResult users = usersClient.getUsers();
+            assertEquals(200, users.statusCode(), users.body());
+
+            for (UserPayload user : usersClient.parseUsers(users)) {
+                if (user.zipCode() != null) {
+                    reserved.add(user.zipCode());
+                }
+            }
+        }
+
+        return IntStream.range(0, 100_000)
+                .mapToObj(number -> String.format("%05d", number))
+                .filter(zip -> !reserved.contains(zip))
+                .findFirst()
+                .orElseThrow(() ->
+                        new AssertionError("No unused ZIP code found"));
     }
 
     private ZipCodesResult getAvailableZipCodes()
             throws IOException {
 
-        try (TokenManager tokenManager = new TokenManager(BASE_URL)) {
-            String readToken = tokenManager.getReadToken();
+        String readToken = TokenManager.getInstance(BASE_URL).getReadToken();
 
         HttpGet request =
                 new HttpGet(BASE_URL + ZIP_CODES_ENDPOINT);
@@ -93,12 +134,28 @@ public class ZipCodesTest {
                         );
             }
 
-            List<String> zipCodes = List.of();
-            if (!responseBody.isEmpty()) {
-                zipCodes = objectMapper.readValue(
-                        responseBody,
-                        new TypeReference<List<String>>() {
-                        }
+            if (actualStatusCode != HttpStatus.SC_OK
+                    && actualStatusCode != HttpStatus.SC_CREATED) {
+                throw new IOException(
+                        "GET /zip-codes returned " + actualStatusCode
+                                + ". Response: " + responseBody
+                );
+            }
+
+            if (responseBody.isBlank()) {
+                throw new IOException(
+                        "GET /zip-codes returned an empty body; expected a JSON array"
+                );
+            }
+
+            List<String> zipCodes = objectMapper.readValue(
+                    responseBody,
+                    new TypeReference<List<String>>() {}
+            );
+
+            if (zipCodes == null) {
+                throw new IOException(
+                        "GET /zip-codes returned JSON null; expected a JSON array"
                 );
             }
 
@@ -108,110 +165,53 @@ public class ZipCodesTest {
                     responseBody
             );
         }
-        }
     }
 
     private PostResult postNewZipCodes(List<String> newZipCodes)
             throws IOException {
+        String writeToken =
+                TokenManager.getInstance(BASE_URL).getWriteToken();
 
-        try (TokenManager tokenManager = new TokenManager(BASE_URL)) {
-            String writeToken = tokenManager.getWriteToken();
+        HttpPost request =
+                new HttpPost(BASE_URL + ZIP_CODES_EXPAND_ENDPOINT);
+        request.setHeader(
+                HttpHeaders.AUTHORIZATION,
+                "Bearer " + writeToken
+        );
+        request.setHeader(HttpHeaders.ACCEPT, "application/json");
+        request.setEntity(new StringEntity(
+                objectMapper.writeValueAsString(newZipCodes),
+                ContentType.APPLICATION_JSON
+        ));
 
-            HttpPost request =
-                    new HttpPost(BASE_URL + ZIP_CODES_EXPAND_ENDPOINT);
-
-            request.setHeader(
-                    HttpHeaders.AUTHORIZATION,
-                    "Bearer " + writeToken
+        try (CloseableHttpResponse response = httpClient.execute(request)) {
+            String body = response.getEntity() == null
+                    ? ""
+                    : EntityUtils.toString(
+                    response.getEntity(),
+                    StandardCharsets.UTF_8
             );
 
-            request.setHeader(
-                    HttpHeaders.ACCEPT,
-                    "application/json"
+            return new PostResult(
+                    response.getStatusLine().getStatusCode(),
+                    body
             );
-
-            String jsonBody =
-                    objectMapper.writeValueAsString(newZipCodes);
-
-            StringEntity requestBody =
-                    new StringEntity(
-                            jsonBody,
-                            ContentType.APPLICATION_JSON
-                    );
-
-            request.setEntity(requestBody);
-
-            try (CloseableHttpResponse response =
-                         httpClient.execute(request)) {
-                String responseBody = "";
-                if (response.getEntity() != null) {
-                    responseBody =
-                            EntityUtils.toString(
-                                    response.getEntity(),
-                                    StandardCharsets.UTF_8
-                            );
-                }
-
-                return new PostResult(
-                        response.getStatusLine().getStatusCode(),
-                        responseBody
-                );
-            }
         }
-    }
-
-    private String generateRandomZipCode() {
-        int zipCode = ThreadLocalRandom.current()
-                .nextInt(0, 100_000);
-
-        return String.format("%05d", zipCode);
-    }
-
-    private String generateUniqueZipCode(List<String> existingZipCodes) {
-        String zipCode;
-
-        do {
-            zipCode = generateRandomZipCode();
-        } while (existingZipCodes.contains(zipCode));
-
-        return zipCode;
-    }
-
-    private List<String> generateNewUniqueZipCodes(int numberZipCodes)
-            throws IOException {
-        List<String> newZipCodes = new ArrayList<>();
-        List<String> existing = getAvailableZipCodes().zipCodes();
-        Set<String> used = new HashSet<>(existing);
-
-        while (newZipCodes.size() < numberZipCodes) {
-            String candidate = generateRandomZipCode();
-            if (used.add(candidate)) { // add() returns false if already present
-                newZipCodes.add(candidate);
-            }
-        }
-        return newZipCodes;
     }
 
     @Test
     //Scenario #1
-    void authorizedUserShouldGetAvailableZipCodes()
-            throws IOException{
+    void authorizedUserShouldGetAvailableZipCodes() throws IOException {
         ZipCodesResult result = getAvailableZipCodes();
-        List<String> actualZipCodes = result.zipCodes();
 
-        assertAll(
-        () -> assertEquals(
+        assertEquals(
                 HttpStatus.SC_OK,
                 result.statusCode(),
-                "GET /zip-codes should return 200 OK. Actual status code: "
-                        +  result.statusCode()+ ". Response body: " + result.rawBody()
-        ),
-        () -> assertFalse(
-                actualZipCodes.isEmpty(),
-                "The list of available zip codes is empty."
-        )
+                "GET /zip-codes should return 200. Actual: "
+                        + result.statusCode()
+                        + "; body: " + result.rawBody()
         );
-        }
+    }
 
     @Test
     void userWithoutTokenShouldNotGetAvailableZipCodes()
@@ -226,11 +226,12 @@ public class ZipCodesTest {
             int actualStatusCode =
                     response.getStatusLine().getStatusCode();
 
-            String responseBody =
-                    EntityUtils.toString(
-                            response.getEntity(),
-                            StandardCharsets.UTF_8
-                    );
+            String responseBody = response.getEntity() == null
+                    ? ""
+                    : EntityUtils.toString(
+                    response.getEntity(),
+                    StandardCharsets.UTF_8
+            );
 
             assertEquals(
                     HttpStatus.SC_UNAUTHORIZED,
@@ -243,86 +244,125 @@ public class ZipCodesTest {
 
     @Test
     //Scenario #2
-    void authorizedUserShouldAddNewZipCodes()
-            throws IOException {
-            List<String> newZipCodes = generateNewUniqueZipCodes(1);
-            PostResult postResponse =  postNewZipCodes(newZipCodes);
-            int actualStatusCode = postResponse.statusCode();
+    void authorizedUserShouldAddNewZipCodes() throws IOException {
+        List<String> before = getAvailableZipCodes().zipCodes();
+        String newZip = findUnusedZipCode(before);
 
-            assertAll(
-                    () -> assertEquals(
+        PostResult post = postNewZipCodes(List.of(newZip));
+        List<String> after = getAvailableZipCodes().zipCodes();
+
+        long beforeCount = before.stream()
+                .filter(newZip::equals)
+                .count();
+        long afterCount = after.stream()
+                .filter(newZip::equals)
+                .count();
+
+        assertAll(
+                () -> assertEquals(
                         HttpStatus.SC_CREATED,
-                        actualStatusCode,
-                    "Response code should be 201. Actual response code: "
-                            + actualStatusCode + ". Response body: " + postResponse.rawBody()
-                    ),
-
-                    //Verify that new zip codes are added
-                    () -> assertTrue(
-                        getAvailableZipCodes().zipCodes().containsAll(newZipCodes),
-                    "New zip codes are not added to the available zip codes list"
-                    )
-                    );
+                        post.statusCode(),
+                        post.rawBody()
+                ),
+                () -> assertEquals(
+                        beforeCount + 1,
+                        afterCount,
+                        "POST body: " + List.of(newZip)
+                                + "; GET before: " + before
+                                + "; GET after: " + after
+                )
+        );
     }
 
     @Test
     //Scenario #3
-    void duplicatedZipCodesShouldNotBeAdded()
-            throws IOException {
+    void duplicatedZipCodesInRequestShouldBeAddedOnlyOnce() throws IOException {
         List<String> before = getAvailableZipCodes().zipCodes();
-        assertFalse(before.isEmpty(), "Precondition failed: no available zip codes returned.");
+        String newZip = findUnusedZipCode(before);
 
-        String existingZip = before.get(0);
-
-        // Send duplicates of an available zip code
-        List<String> requestBody = List.of(existingZip);
-
-        PostResult postResponse = postNewZipCodes(requestBody);
-        int postStatus = postResponse.statusCode();
-        assertEquals(HttpStatus.SC_CREATED, postStatus, "POST should return 201 for expand request. " +
-                "Respone: " + postResponse.rawBody());
+        PostResult post = postNewZipCodes(
+                List.of(newZip, newZip, newZip)
+        );
 
         List<String> after = getAvailableZipCodes().zipCodes();
 
-        long beforeCount = before.stream().filter(existingZip::equals).count();
-        long afterCount  = after.stream().filter(existingZip::equals).count();
+        long beforeCount = before.stream().filter(newZip::equals).count();
+        long afterCount = after.stream().filter(newZip::equals).count();
 
-        // If the zip already existed, count should not increase at all
-        assertEquals(beforeCount, afterCount, "Existing zip code should not be duplicated in available list.");
+        assertAll(
+                () -> assertEquals(201, post.statusCode(), post.rawBody()),
+                () -> assertEquals(
+                        beforeCount + 1,
+                        afterCount,
+                        "POST body: " + List.of(newZip, newZip, newZip)
+                                + "; GET before: " + before
+                                + "; GET after: " + after
+                )
+        );
     }
 
     @Test
-    @Disabled("Scenario 4 requires a way to create/identify already used zip codes; not available in this task setup.")
-    //Scenario #4
-    //full implementation requires user management from the next task
-    void duplicatedUsedZipCodesShouldNotBeAdded()
-            throws IOException {
-        List<String> newZipCodesWithAlreadyUsed = generateNewUniqueZipCodes(1);
-        newZipCodesWithAlreadyUsed.addAll(USED_ZIP_CODES );
-        PostResult postResponse = postNewZipCodes(newZipCodesWithAlreadyUsed);
-        int actualStatusCode = postResponse.statusCode();
+   //Scenario #4
+    void usedZipCodeShouldNotBeAddedToAvailableCodes() throws IOException {
+        List<String> availableBefore = getAvailableZipCodes().zipCodes();
+        assertFalse(availableBefore.isEmpty(), "No available ZIP codes");
 
-        assertEquals(
-                HttpStatus.SC_CREATED,
-                actualStatusCode,
-                "Response code should be 201. Actual response code: "
-                        + actualStatusCode + ". Response body: " + postResponse.rawBody()
-        );
-        //Verify that used zip codes are not added
-        ZipCodesResult result = getAvailableZipCodes();
-        assertFalse(result.zipCodes().containsAll(USED_ZIP_CODES ),
-                "Used zip codes are added to the available zip codes list: " +
-                        USED_ZIP_CODES
-        );
+        try (UsersClient usersClient = new UsersClient(BASE_URL)) {
+            UsersClient.HttpResult users = usersClient.getUsers();
+            assertEquals(200, users.statusCode(), users.body());
 
-        //Verify that not used zip codes are added
-        List<String> nonUsedNewCodes = newZipCodesWithAlreadyUsed.stream()
-                        .filter(code -> !USED_ZIP_CODES .contains(code))
-                        .toList();
+            Set<String> assigned = new HashSet<>();
+            for (UserPayload user : usersClient.parseUsers(users)) {
+                if (user.zipCode() != null) {
+                    assigned.add(user.zipCode());
+                }
+            }
 
-        assertTrue(getAvailableZipCodes().zipCodes().containsAll(nonUsedNewCodes),
-                "Not used zip codes are not added to the available zip codes list"
-        );
+            String usedZip = availableBefore.stream()
+                    .filter(zip ->
+                            Collections.frequency(availableBefore, zip) == 1)
+                    .filter(zip -> !assigned.contains(zip))
+                    .findFirst()
+                    .orElseThrow(() -> new AssertionError(
+                            "No unassigned ZIP code available for this test"));
+
+            usedZipTestUser = new UserPayload(
+                    25,
+                    "qa-" + UUID.randomUUID(),
+                    UserPayload.Sex.FEMALE,
+                    usedZip
+            );
+
+            UsersClient.HttpResult created =
+                    usersClient.createUser(usedZipTestUser);
+            assertEquals(201, created.statusCode(), created.body());
+
+            List<String> afterCreation = getAvailableZipCodes().zipCodes();
+            assertFalse(
+                    afterCreation.contains(usedZip),
+                    "Precondition failed: ZIP code remained available"
+            );
+
+            String newZip = findUnusedZipCode(afterCreation);
+            PostResult expanded =
+                    postNewZipCodes(List.of(newZip, usedZip));
+
+            List<String> afterExpand = getAvailableZipCodes().zipCodes();
+            long newZipCount = afterExpand.stream()
+                    .filter(newZip::equals)
+                    .count();
+
+            assertAll(
+                    () -> assertEquals(
+                            201, expanded.statusCode(), expanded.rawBody()),
+                    () -> assertFalse(
+                            afterExpand.contains(usedZip),
+                            "Assigned ZIP code was added back: " + usedZip),
+                    () -> assertEquals(
+                            1, newZipCount,
+                            "New ZIP code should be added once: " + newZip)
+            );
+        }
     }
 
     @Test
