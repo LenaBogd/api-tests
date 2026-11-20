@@ -1,37 +1,117 @@
 package com.coherentsolutions.java.restapi.testing;
-import java.io.Closeable;
+
 import java.io.IOException;
+import java.time.Instant;
+import java.util.Objects;
 
-public class TokenManager implements Closeable{
+public final class TokenManager {
+    private static final long EXPIRY_MARGIN_SECONDS = 30;
+
     private final OAuthClient oauthClient;
-    private String readToken;
-    private String writeToken;
+    private CachedToken readToken;
+    private CachedToken writeToken;
+    private static TokenManager instance;
+    private final String baseUrl;
 
-    /**
-     * Visible for testing: allows injecting a fake/mocked OAuthClient.
-     */
-    public TokenManager(String baseUrl) {
-        this.oauthClient = new OAuthClient(baseUrl);
-    }
-
-    /**
-     * Token with "write" scope: use for POST/PUT/PATCH/DELETE requests.
-     */
-    public synchronized String getWriteToken() {
-        if (writeToken == null) {
-            writeToken = oauthClient.generateToken(OAuthClient.Scope.WRITE);
+    private record CachedToken(String value, Instant validUntil) {
+        boolean isValid() {
+            return Instant.now().isBefore(validUntil);
         }
-        return writeToken;
+        @Override
+        public String toString() {
+            return "CachedToken[value=***, validUntil="
+                    + validUntil + "]";
+        }
     }
 
-    /**
-     * Token with "read" scope: use for GET requests.
-     */
+    private TokenManager(String baseUrl) {
+        this.baseUrl = baseUrl;
+        this.oauthClient = new OAuthClient(this.baseUrl);
+    }
+
+    public static synchronized TokenManager getInstance(String baseUrl) {
+        String normalized = Objects.requireNonNull(baseUrl, "baseUrl")
+                .strip()
+                .replaceAll("/+$", "");
+
+        if (normalized.isBlank()) {
+            throw new IllegalArgumentException("baseUrl must not be blank");
+        }
+
+        if (instance == null) {
+            TokenManager created = new TokenManager(normalized);
+
+            try {
+                Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                    try {
+                        created.closeHttpClient();
+                    } catch (IOException e) {
+                        System.err.println(
+                                "Failed to close OAuth HTTP client: " + e.getMessage()
+                        );
+                    }
+                }, "token-manager-shutdown"));
+            } catch (RuntimeException | Error e) {
+                try {
+                    created.closeHttpClient();
+                } catch (IOException closeFailure) {
+                    e.addSuppressed(closeFailure);
+                }
+                throw e;
+            }
+
+            instance = created;
+        } else if (!instance.baseUrl.equals(normalized)) {
+            throw new IllegalArgumentException(
+                    "TokenManager is already configured for " + instance.baseUrl
+            );
+        }
+
+        return instance;
+    }
+
     public synchronized String getReadToken() {
-        if (readToken == null) {
-            readToken = oauthClient.generateToken(OAuthClient.Scope.READ);
+        if (readToken == null || !readToken.isValid()) {
+            readToken = requestToken(OAuthClient.Scope.READ);
         }
-        return readToken;
+        return readToken.value();
+    }
+
+    public synchronized String getWriteToken() {
+        if (writeToken == null || !writeToken.isValid()) {
+            writeToken = requestToken(OAuthClient.Scope.WRITE);
+        }
+        return writeToken.value();
+    }
+
+    private CachedToken requestToken(OAuthClient.Scope scope) {
+        Instant requestedAt = Instant.now();
+        TokenResponse response = oauthClient.requestToken(scope);
+        Long expiresIn = response.getExpiresIn();
+
+        if (expiresIn == null) {
+            // Срок неизвестен: возвращаем токен, но не храним для повторного использования.
+            return new CachedToken(response.getAccessToken(), requestedAt);
+        }
+
+        if (expiresIn <= 0) {
+            throw new IllegalStateException("OAuth token lifetime must be positive");
+        }
+
+        long cacheSeconds = expiresIn > EXPIRY_MARGIN_SECONDS
+                ? expiresIn - EXPIRY_MARGIN_SECONDS
+                : 0;
+
+        final Instant validUntil;
+        try {
+            validUntil = requestedAt.plusSeconds(cacheSeconds);
+        } catch (java.time.DateTimeException | ArithmeticException e) {
+            throw new IllegalStateException(
+                    "OAuth token lifetime is outside the supported range", e
+            );
+        }
+
+        return new CachedToken(response.getAccessToken(), validUntil);
     }
 
     public synchronized void clearTokens() {
@@ -39,8 +119,7 @@ public class TokenManager implements Closeable{
         writeToken = null;
     }
 
-    @Override
-    public void close() throws IOException {
+    private void closeHttpClient() throws IOException {
         oauthClient.close();
     }
 }

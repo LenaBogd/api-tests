@@ -11,7 +11,8 @@ public class Main {
     }
 
     public static void main(String[] args) {
-        try (TokenManager tokenManager = new TokenManager(BASE_URL)) {
+        try {
+            TokenManager tokenManager = TokenManager.getInstance(BASE_URL);
             String writeToken = tokenManager.getWriteToken();
             String readToken = tokenManager.getReadToken();
             System.out.println("WRITE TOKEN: " + maskToken(writeToken));

@@ -53,11 +53,3 @@ public class TokenResponse {
         return accessToken != null && !accessToken.isBlank();
     }
 }
-
-
-
-
-
-
-
-

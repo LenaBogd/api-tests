@@ -1,4 +1,5 @@
 package com.coherentsolutions.java.restapi.testing;
+
 import org.apache.http.NameValuePair;
 import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.methods.CloseableHttpResponse;
@@ -8,16 +9,18 @@ import org.apache.http.impl.client.HttpClients;
 import org.apache.http.message.BasicNameValuePair;
 import org.apache.http.util.EntityUtils;
 import org.apache.http.HttpHeaders;
-
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import com.fasterxml.jackson.databind.ObjectMapper;
-
 import org.apache.http.auth.UsernamePasswordCredentials;
 import org.apache.http.impl.auth.BasicScheme;
 import java.io.Closeable;
 import java.io.IOException;
+import org.apache.http.client.config.RequestConfig;
+import org.apache.http.auth.AuthenticationException;
+import java.util.Objects;
+import java.net.URI;
 
 public class OAuthClient implements Closeable {
     private final CloseableHttpClient httpClient;
@@ -27,6 +30,8 @@ public class OAuthClient implements Closeable {
     private static final String TOKEN_PATH = "/oauth/token";
     private static final String GRANT_TYPE_CLIENT_CREDENTIALS = "client_credentials";
     private static final String FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+    private final String clientId;
+    private final String clientSecret;
 
     @Override
     public void close() throws IOException {
@@ -49,8 +54,37 @@ public class OAuthClient implements Closeable {
     }
 
     public OAuthClient(String baseUrl) {
-        this.baseUrl = baseUrl;
-        this.httpClient = HttpClients.createDefault();
+        String normalized = Objects.requireNonNull(baseUrl, "baseUrl")
+                .strip()
+                .replaceAll("/+$", "");
+
+        URI uri = URI.create(normalized);
+        String scheme = uri.getScheme();
+
+        if ((!"http".equalsIgnoreCase(scheme)
+                && !"https".equalsIgnoreCase(scheme))
+                || uri.getHost() == null
+                || uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null
+                || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException(
+                    "baseUrl must be an HTTP(S) URL with a host "
+                            + "and without credentials, query, or fragment"
+            );
+        }
+
+        this.baseUrl = normalized;
+        this.clientId = envOrThrow("OAUTH_CLIENT_ID");
+        this.clientSecret = envOrThrow("OAUTH_CLIENT_SECRET");
+        RequestConfig requestConfig = RequestConfig.custom()
+                .setConnectTimeout(5_000)
+                .setConnectionRequestTimeout(5_000)
+                .setSocketTimeout(10_000)
+                .build();
+
+        this.httpClient = HttpClients.custom()
+                .setDefaultRequestConfig(requestConfig)
+                .build();
         this.objectMapper = new ObjectMapper();
     }
 
@@ -62,15 +96,13 @@ public class OAuthClient implements Closeable {
         return v;
     }
 
-    private static final String CLIENT_ID = envOrThrow("OAUTH_CLIENT_ID");
-    private static final String CLIENT_SECRET = envOrThrow("OAUTH_CLIENT_SECRET");
-
-    public String generateToken(Scope scope) {
+    public TokenResponse requestToken(Scope scope) {
+        Objects.requireNonNull(scope, "scope must not be null");
         try {
             HttpPost post = new HttpPost(baseUrl + TOKEN_PATH);
 
             UsernamePasswordCredentials credentials =
-                    new UsernamePasswordCredentials(CLIENT_ID, CLIENT_SECRET);
+                    new UsernamePasswordCredentials(clientId, clientSecret);
 
             post.setHeader(HttpHeaders.CONTENT_TYPE, FORM_CONTENT_TYPE);
             post.addHeader(
@@ -105,18 +137,21 @@ public class OAuthClient implements Closeable {
             );
 
             try (CloseableHttpResponse response = httpClient.execute(post)) {
-                String json = response.getEntity() == null ? ""
-                        : EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
-
                 int statusCode =
                         response.getStatusLine().getStatusCode();
 
                 if (statusCode != 200) {
-                    throw new RuntimeException(
-                            "Token request failed. Status: "
-                                    + statusCode
-                                    + ", response: "
-                                    + json
+                    throw new IllegalStateException(
+                            "OAuth token request failed with HTTP " + statusCode
+                    );
+                }
+
+                String json = response.getEntity() == null ? ""
+                        : EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
+
+                if (json.isBlank()) {
+                    throw new IllegalStateException(
+                            "OAuth token endpoint returned HTTP 200 with an empty body"
                     );
                 }
 
@@ -125,12 +160,25 @@ public class OAuthClient implements Closeable {
                                 json,
                                 TokenResponse.class
                         );
+                if (tokenResponse == null || !tokenResponse.hasAccessToken()) {
+                    throw new IllegalStateException(
+                            "OAuth response does not contain a valid access_token"
+                    );
+                }
 
-                return tokenResponse.getAccessToken();
+                return tokenResponse;
+            }
 
-            }
-        } catch (Exception e) {
-                throw new IllegalStateException("Token request failed", e);
-            }
+        } catch (AuthenticationException e) {
+            throw new IllegalStateException(
+                    "Could not create the OAuth Basic authentication header", e
+            );
+        } catch (IOException e) {
+            throw new IllegalStateException(
+                    "OAuth token request or response processing failed for scope "
+                            + scope.value(),
+                    e
+            );
+        }
         }
     }

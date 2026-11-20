@@ -4,6 +4,7 @@ Bug report
 Title: Incorrect response status code for GET /zip-codes
 Severity: Low
 Endpoint: GET /zip-codes
+Requirement reference: Swagger, GET /zip-codes — 200 OK.
 
 Preconditions:
 - Auth: Authorization: Bearer <token>
@@ -17,11 +18,11 @@ Steps to reproduce:
 Actual result:
    GET /zip-codes STATUS: 201
    GET /zip-codes BODY: ["12345","ABCDE","64797","12345","12345","74310","23456"]
- - 
-Expected result: 
- - The response code is 200;
- - Response body: ["12345","ABCDE","64797","12345","12345","74310","23456"]
-    
+
+Expected result:
+- GET /zip-codes returns HTTP 200 OK, as documented in Swagger.
+- This report evaluates only the HTTP status; ZIP-code duplicates are covered in Bug N2.
+
 Note: test environment: http://localhost:49000,
       may require clean DB or dedicated test environment to reproduce consistently
 
@@ -30,6 +31,7 @@ Title: Duplicates of available zip codes should not be added using Post request 
 Severity: Medium
 Endpoint: POST /zip-codes/expand
 
+### Variant A: ZIP already available before POST.
 Preconditions:
 - Auth: Authorization: Bearer <token>
 - Headers: Accept: application/json; Content-Type: application/json
@@ -43,18 +45,39 @@ Steps to reproduce:
 5. And Request body contains the zip code = "12345"
    ["12345"]
 6. When I send GET request to /zip-codes endpoint 
-8. Then I verify that duplicates of zip code = "12345" is not present
+7. Then I verify that duplicates of zip code = "12345" is not present
 
 Actual result:
 There is duplicate of zip code = "12345" in the response body
 GET /zip-codes STATUS: 201
 GET /zip-codes BODY: ["12345","ABCDE","64797","12345"]
 
-Expected result: 
-There are no duplicates of zip code = "12345" in the response body
-and response body contains each zip code at most once.
-    - The response code is 200;
-    - Response body: ["12345","ABCDE","64797"]
+Expected result:
+- POST /zip-codes/expand does not add another "12345".
+- "12345" appears once after POST, as it did before.
+- The incorrect GET status 201 is reported separately in Bug N1.
+
+### Variant B: new ZIP repeated within one POST body
+Precondition:
+- ZIP code "00001" is absent from the available ZIP codes and is not assigned to a user.
+
+Steps:
+1. Send POST /zip-codes/expand with body:
+   ["00001","00001","00001"]
+2. Send GET /zip-codes and count occurrences of "00001".
+
+Actual result:
+- POST returns 201.
+- "00001" appears 3 times in GET /zip-codes.
+
+Expected result:
+- POST /zip-codes/expand returns 201.
+- "00001" appears exactly once after POST, not three times.
+- The incorrect GET status 201 is reported separately in Bug N1.
+
+Evidence:
+- ZipCodesTest.duplicatedZipCodesInRequestShouldBeAddedOnlyOnce:
+  expected 1 occurrence, actual 3.
 
 Note: test environment: http://localhost:49000,
       may require clean DB or dedicated test environment to reproduce consistently
@@ -69,35 +92,77 @@ Preconditions:
 - Headers: Accept: application/json; Content-Type: application/json
 
 Steps to reproduce:
-1. Given I am authorized user
-2. When I send GET request to /zip-codes endpoint to get all available zip codes
-   Response body: ["12345","ABCDE","64797","23456"]
-3. Then I take an available zip code = "23456" from the response body
-4. And I create new user using Post /users request
-5. And Request body contains all valid required fields and zip code = "23456"
-   Request body:
+1. GET /zip-codes and choose a ZIP code that occurs once and is not assigned
+   to any user. In this run it was "12345".
+2. POST /users with a write token, `Content-Type: application/json`,
+   and body (replace `<unique-id>` with a new value):
+   ```json
    {
-   "age": 10,
-   "name": "Anna",
-   "sex": "FEMALE",
-   "zipCode": "23456"
+     "age": 25,
+     "name": "qa-<unique-id>",
+     "sex": "FEMALE",
+     "zipCode": "12345"
    }
-6. When I send POST request to /zip-codes/expand endpoint
-7. And Request body contains zip code = "23456"
-   ["23456"]
-8. When I send GET request to /zip-codes endpoint 
-9. Then I verify zip code = "23456" is not present
+   ```
+   Confirm HTTP 201.
+3. GET /zip-codes and confirm "12345" is no longer available.
+4. GET /zip-codes and GET /users. Choose `<new-zip>` that is absent
+   both from the available ZIP-code list and from every user's `zipCode`. 
+   Record the chosen value for the test run.
+5. POST /zip-codes/expand with body ["<new-zip>","12345"].
+6. GET /zip-codes and check both ZIP codes.
 
 Actual result:
-There is zip code = "23456" already assigned to a user in the response body
-GET /zip-codes STATUS: 201
-GET /zip-codes BODY: ["12345","ABCDE","64797","23456"]
+- POST /zip-codes/expand returns 201.
+- The assigned ZIP code "12345" appears in available ZIP codes again.
 
-Expected result: 
-There is no zip code = "23456" in the response body 
-and response body does not include zip codes already assigned to users.
-    - The response code is 200;
-    - Response body: ["12345","ABCDE","64797"]
+Expected result:
+- POST returns 201.
+- "12345" remains unavailable; the new ZIP code is added once.
+
+Evidence:
+- ZipCodesTest.usedZipCodeShouldNotBeAddedToAvailableCodes()`
+  compares the complete available-ZIP list after expansion with the expected list.
+  In the recorded run, the assigned ZIP "12345" appeared again.
+- Web-service logs: not available.
 
 Note: test environment: http://localhost:49000,
       may require clean DB or dedicated test environment to reproduce consistently
+
+## Bug N4: POST /users creates duplicate name + sex
+Severity: Medium
+Endpoint: POST /users
+Requirement reference: Task 30, Scenario #4; Swagger POST /users — 400 for duplicate name + sex.
+
+Preconditions:
+- API is running at http://localhost:49000.
+- Use a valid write token for POST /users and a read token for GET /users.
+- Choose a new `qa-<unique-id>` name absent from GET /users.
+- Use the same `<unique-id>` in both POST requests.
+
+Steps to reproduce:
+1. POST /users with `Content-Type: application/json` and body:
+   ```json
+   {"name":"qa-<unique-id>","sex":"MALE"}
+   ```
+2. Confirm HTTP 201. GET /users and confirm exactly one user has this name and sex.
+3. POST /users with the same name and sex, but a different age:
+   ```json
+   {"name":"qa-<unique-id>","sex":"MALE","age":30}
+   ```
+4. GET /users again and count users with that name and sex.
+
+Actual result:
+- Second POST returns 201.
+- GET /users contains 2 users with the same name and sex.
+
+Expected result:
+- Second POST returns 400, as documented in Swagger.
+- GET /users contains only the first user.
+
+Evidence:
+- UserCreationTest.doesNotCreateUserWithDuplicateNameAndSex:
+  The second POST was expected to return 400 but returned 201.
+  GET /users showed two records with the same name and sex instead of only
+  the original record. The test also checks that the original record is unchanged.
+- Web-service logs: not available.
