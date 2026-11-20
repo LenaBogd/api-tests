@@ -17,35 +17,53 @@ public final class TokenManager {
         boolean isValid() {
             return Instant.now().isBefore(validUntil);
         }
+        @Override
+        public String toString() {
+            return "CachedToken[value=***, validUntil="
+                    + validUntil + "]";
+        }
     }
 
     private TokenManager(String baseUrl) {
-        this.baseUrl = Objects.requireNonNull(baseUrl)
-                .replaceAll("/+$", "");
+        this.baseUrl = baseUrl;
         this.oauthClient = new OAuthClient(this.baseUrl);
     }
 
     public static synchronized TokenManager getInstance(String baseUrl) {
-        String normalized = Objects.requireNonNull(baseUrl)
+        String normalized = Objects.requireNonNull(baseUrl, "baseUrl")
+                .strip()
                 .replaceAll("/+$", "");
 
-        if (instance == null) {
-            instance = new TokenManager(normalized);
+        if (normalized.isBlank()) {
+            throw new IllegalArgumentException("baseUrl must not be blank");
+        }
 
-            Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+        if (instance == null) {
+            TokenManager created = new TokenManager(normalized);
+
+            try {
+                Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+                    try {
+                        created.closeHttpClient();
+                    } catch (IOException e) {
+                        System.err.println(
+                                "Failed to close OAuth HTTP client: " + e.getMessage()
+                        );
+                    }
+                }, "token-manager-shutdown"));
+            } catch (RuntimeException | Error e) {
                 try {
-                    instance.closeHttpClient();
-                } catch (IOException e) {
-                    System.err.println(
-                            "Failed to close OAuth HTTP client: "
-                                    + e.getMessage()
-                    );
+                    created.closeHttpClient();
+                } catch (IOException closeFailure) {
+                    e.addSuppressed(closeFailure);
                 }
-            }, "token-manager-shutdown"));
+                throw e;
+            }
+
+            instance = created;
         } else if (!instance.baseUrl.equals(normalized)) {
             throw new IllegalArgumentException(
-                    "TokenManager is already configured for "
-                            + instance.baseUrl
+                    "TokenManager is already configured for " + instance.baseUrl
             );
         }
 
@@ -67,17 +85,33 @@ public final class TokenManager {
     }
 
     private CachedToken requestToken(OAuthClient.Scope scope) {
+        Instant requestedAt = Instant.now();
         TokenResponse response = oauthClient.requestToken(scope);
         Long expiresIn = response.getExpiresIn();
 
-        long cacheSeconds = expiresIn == null
-                ? 0
-                : Math.max(0, expiresIn - EXPIRY_MARGIN_SECONDS);
+        if (expiresIn == null) {
+            // Срок неизвестен: возвращаем токен, но не храним для повторного использования.
+            return new CachedToken(response.getAccessToken(), requestedAt);
+        }
 
-        return new CachedToken(
-                response.getAccessToken(),
-                Instant.now().plusSeconds(cacheSeconds)
-        );
+        if (expiresIn <= 0) {
+            throw new IllegalStateException("OAuth token lifetime must be positive");
+        }
+
+        long cacheSeconds = expiresIn > EXPIRY_MARGIN_SECONDS
+                ? expiresIn - EXPIRY_MARGIN_SECONDS
+                : 0;
+
+        final Instant validUntil;
+        try {
+            validUntil = requestedAt.plusSeconds(cacheSeconds);
+        } catch (java.time.DateTimeException | ArithmeticException e) {
+            throw new IllegalStateException(
+                    "OAuth token lifetime is outside the supported range", e
+            );
+        }
+
+        return new CachedToken(response.getAccessToken(), validUntil);
     }
 
     public synchronized void clearTokens() {

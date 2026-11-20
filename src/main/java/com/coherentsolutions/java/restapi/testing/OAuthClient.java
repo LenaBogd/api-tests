@@ -1,4 +1,5 @@
 package com.coherentsolutions.java.restapi.testing;
+
 import org.apache.http.NameValuePair;
 import org.apache.http.client.entity.UrlEncodedFormEntity;
 import org.apache.http.client.methods.CloseableHttpResponse;
@@ -16,6 +17,10 @@ import org.apache.http.auth.UsernamePasswordCredentials;
 import org.apache.http.impl.auth.BasicScheme;
 import java.io.Closeable;
 import java.io.IOException;
+import org.apache.http.client.config.RequestConfig;
+import org.apache.http.auth.AuthenticationException;
+import java.util.Objects;
+import java.net.URI;
 
 public class OAuthClient implements Closeable {
     private final CloseableHttpClient httpClient;
@@ -49,10 +54,37 @@ public class OAuthClient implements Closeable {
     }
 
     public OAuthClient(String baseUrl) {
-        this.baseUrl = baseUrl;
+        String normalized = Objects.requireNonNull(baseUrl, "baseUrl")
+                .strip()
+                .replaceAll("/+$", "");
+
+        URI uri = URI.create(normalized);
+        String scheme = uri.getScheme();
+
+        if ((!"http".equalsIgnoreCase(scheme)
+                && !"https".equalsIgnoreCase(scheme))
+                || uri.getHost() == null
+                || uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null
+                || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException(
+                    "baseUrl must be an HTTP(S) URL with a host "
+                            + "and without credentials, query, or fragment"
+            );
+        }
+
+        this.baseUrl = normalized;
         this.clientId = envOrThrow("OAUTH_CLIENT_ID");
         this.clientSecret = envOrThrow("OAUTH_CLIENT_SECRET");
-        this.httpClient = HttpClients.createDefault();
+        RequestConfig requestConfig = RequestConfig.custom()
+                .setConnectTimeout(5_000)
+                .setConnectionRequestTimeout(5_000)
+                .setSocketTimeout(10_000)
+                .build();
+
+        this.httpClient = HttpClients.custom()
+                .setDefaultRequestConfig(requestConfig)
+                .build();
         this.objectMapper = new ObjectMapper();
     }
 
@@ -65,6 +97,7 @@ public class OAuthClient implements Closeable {
     }
 
     public TokenResponse requestToken(Scope scope) {
+        Objects.requireNonNull(scope, "scope must not be null");
         try {
             HttpPost post = new HttpPost(baseUrl + TOKEN_PATH);
 
@@ -104,18 +137,21 @@ public class OAuthClient implements Closeable {
             );
 
             try (CloseableHttpResponse response = httpClient.execute(post)) {
-                String json = response.getEntity() == null ? ""
-                        : EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
-
                 int statusCode =
                         response.getStatusLine().getStatusCode();
 
                 if (statusCode != 200) {
-                    throw new RuntimeException(
-                            "Token request failed. Status: "
-                                    + statusCode
-                                    + ", response: "
-                                    + json
+                    throw new IllegalStateException(
+                            "OAuth token request failed with HTTP " + statusCode
+                    );
+                }
+
+                String json = response.getEntity() == null ? ""
+                        : EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
+
+                if (json.isBlank()) {
+                    throw new IllegalStateException(
+                            "OAuth token endpoint returned HTTP 200 with an empty body"
                     );
                 }
 
@@ -133,8 +169,16 @@ public class OAuthClient implements Closeable {
                 return tokenResponse;
             }
 
-        } catch (Exception e) {
-                throw new IllegalStateException("Token request failed", e);
-            }
+        } catch (AuthenticationException e) {
+            throw new IllegalStateException(
+                    "Could not create the OAuth Basic authentication header", e
+            );
+        } catch (IOException e) {
+            throw new IllegalStateException(
+                    "OAuth token request or response processing failed for scope "
+                            + scope.value(),
+                    e
+            );
+        }
         }
     }

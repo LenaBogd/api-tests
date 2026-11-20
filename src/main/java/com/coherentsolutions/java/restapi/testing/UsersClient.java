@@ -1,4 +1,5 @@
 package com.coherentsolutions.java.restapi.testing;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.http.HttpHeaders;
 import org.apache.http.client.methods.CloseableHttpResponse;
@@ -13,6 +14,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import java.util.List;
 import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.client.methods.RequestBuilder;
+import org.apache.http.client.config.RequestConfig;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -25,9 +27,19 @@ public final class UsersClient implements AutoCloseable {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public UsersClient(String baseUrl) {
-        this.baseUrl = Objects.requireNonNull(baseUrl).replaceAll("/+$", "");
+        this.baseUrl = Objects.requireNonNull(baseUrl, "baseUrl")
+                .strip()
+                .replaceAll("/+$", "");
         this.tokenManager = TokenManager.getInstance(this.baseUrl);
-        this.httpClient = HttpClients.createDefault();
+        RequestConfig requestConfig = RequestConfig.custom()
+                .setConnectTimeout(5_000)
+                .setConnectionRequestTimeout(5_000)
+                .setSocketTimeout(10_000)
+                .build();
+
+        this.httpClient = HttpClients.custom()
+                .setDefaultRequestConfig(requestConfig)
+                .build();
     }
 
     public HttpResult createUser(UserPayload user) throws IOException {
@@ -78,14 +90,43 @@ public final class UsersClient implements AutoCloseable {
                     response.getStatusLine().getStatusCode(),
                     body
             );
+        } catch (IOException e) {
+            throw new IOException(
+                    request.getMethod() + " " + request.getURI() + " failed",
+                    e
+            );
         }
     }
 
     public List<UserPayload> parseUsers(HttpResult response) throws IOException {
-        return objectMapper.readValue(
-                response.body(),
+        Objects.requireNonNull(response, "response");
+
+        if (response.statusCode() != 200) {
+            throw new IOException(
+                    "Cannot parse users: expected HTTP 200, got "
+                            + response.statusCode()
+            );
+        }
+
+        String body = response.body();
+        if (body == null || body.isBlank()) {
+            throw new IOException(
+                    "Cannot parse users: expected a JSON array, but body was empty"
+            );
+        }
+
+        List<UserPayload> users = objectMapper.readValue(
+                body,
                 new TypeReference<List<UserPayload>>() {}
         );
+
+        if (users == null) {
+            throw new IOException(
+                    "Cannot parse users: expected a JSON array, but received null"
+            );
+        }
+
+        return users;
     }
 
     public HttpResult deleteUser(UserPayload user) throws IOException {

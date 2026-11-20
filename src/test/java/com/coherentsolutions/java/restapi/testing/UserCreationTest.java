@@ -52,7 +52,13 @@ class UserCreationTest {
                 assertEquals(204, deleted.statusCode(), deleted.body());
             }
 
-            fail("Could not remove all test users: " + testUser.name());
+            UsersClient.HttpResult remaining = client.getUsers();
+            assertEquals(200, remaining.statusCode(), remaining.body());
+
+            assertFalse(
+                    client.parseUsers(remaining).stream().anyMatch(this::isTestUser),
+                    "Could not remove all test users: " + testUser.name()
+            );
         } finally {
             client.close();
         }
@@ -139,18 +145,18 @@ class UserCreationTest {
             );
 
             UsersClient.HttpResult created = client.createUser(testUser);
-            UsersClient.HttpResult users = client.getUsers();
-            assertEquals(200, users.statusCode(), users.body());
-
-            boolean userExists = client.parseUsers(users).stream()
-                    .anyMatch(this::isTestUser);
-
             assertAll(
                     () -> assertEquals(424, created.statusCode(), created.body()),
-                    () -> assertFalse(
-                            userExists,
-                            "User was added despite an unavailable ZIP code"
-                    )
+                    () -> {
+                        UsersClient.HttpResult users = client.getUsers();
+                        assertEquals(200, users.statusCode(), users.body());
+
+                        assertFalse(
+                                client.parseUsers(users).stream()
+                                        .anyMatch(this::isTestUser),
+                                "Rejected user must not exist: " + testUser.name()
+                        );
+                    }
             );
         }
     }
@@ -167,6 +173,15 @@ class UserCreationTest {
 
         UsersClient.HttpResult firstCreation = client.createUser(testUser);
         assertEquals(201, firstCreation.statusCode(), firstCreation.body());
+        UsersClient.HttpResult before = client.getUsers();
+        assertEquals(200, before.statusCode(), before.body());
+
+        List<UserPayload> originalUsers = client.parseUsers(before).stream()
+                .filter(this::isTestUser)
+                .toList();
+        assertEquals(1, originalUsers.size(), "Original user was not created");
+
+        UserPayload original = originalUsers.get(0);
 
         //create duplicated user
         UserPayload duplicate = new UserPayload(
@@ -177,24 +192,27 @@ class UserCreationTest {
         );
 
         UsersClient.HttpResult secondCreation = client.createUser(duplicate);
-        UsersClient.HttpResult users = client.getUsers();
-        assertEquals(200, users.statusCode(), users.body());
-
-        long matchingUsers = client.parseUsers(users).stream()
-                .filter(this::isTestUser)
-                .count();
-
         assertAll(
                 () -> assertEquals(
                         400,
                         secondCreation.statusCode(),
                         secondCreation.body()
                 ),
-                () -> assertEquals(
-                        1,
-                        matchingUsers,
-                        "A duplicate user was added"
-                )
+                () -> {
+                    UsersClient.HttpResult users = client.getUsers();
+                    assertEquals(200, users.statusCode(), users.body());
+
+                    List<UserPayload> matchingUsers = client.parseUsers(users).stream()
+                            .filter(this::isTestUser)
+                            .toList();
+
+                    assertEquals(
+                            List.of(original),
+                            matchingUsers,
+                            "Original user changed or a duplicate was added: "
+                                    + testUser.name()
+                    );
+                }
         );
     }
 }
