@@ -1,29 +1,47 @@
-# Task 10
-## SubTasks:
+# Task 30: Create User
 
-1. Go to http://localhost:<port>/swagger-ui/ and read information about all endpoints.
-2. Create Maven or Gradle project. Dependencies you will need:
-- Apache http client (required) as client
-- Junit5 (highly recommended) or TestNG as testing framework
-- Jackson (optional) as json/xml serialization/deserialization
-- All other dependencies you may need
-3. Develop client code to get bearer tokens with read and write scopes separately. Access to tokens must be made via singleton class (see requirements). Pay attention to singleton initialization: decide eager or lazy initialization will be better here and implement it
-   Please note that com.coherentsolutions.java.restapi.testing.tests should not be developed for now in the scope of this task.
+**Time to complete:** 3 days
 
+### Prerequisites
 
+Before starting this task, you should refer to the information and lessons learned from the previous tasks, as well as review the provided Swagger documentation for the relevant endpoints.
 
-## Requirements:
+### Task Description
 
-### Scenario #1
-Given I am user
-When I send POST request to `/oauth/token`
-And I put parameters `grant_type=client_credentials` and `scope=write`
-And I set `username=OAUTH_CLIENT_ID` and `password=OAUTH_CLIENT_SECRET` for basic auth
-Then I get response with bearer token, which works for any `POST`, `PUT`, `PATCH`, `DELETE` methods of web-service.
+Complete the following tasks using the provided requirements and Swagger documentation for the corresponding endpoints:
 
-### Scenario #2
-Given I am user
-When I send POST request to `/oauth/token`
-And I put parameters `grant_type=client_credentials` and `scope=read`
-And I set `username=OAUTH_CLIENT_ID` and `password=OAUTH_CLIENT_SECRET` for basic auth
-Then I get response with bearer token, which works for any `GET` methods of web-service.
+1. **Write Auto-Tests for User Creation:**
+   - Develop automated tests to ensure the user creation functionality works according to the specified requirements.
+
+2. **Bug Reporting (If Applicable):**
+   - If you encounter any bugs, report them using a standard template. Recommended fields include:
+     - Steps to reproduce the bug
+     - Actual result
+     - Expected result
+     - Logs from the web service (if available)
+
+### Requirements
+
+**Scenario 1: Successful User Creation with All Fields**
+
+- **Given**: You are an authorized user.
+- **When**: You send a POST request to the `/users` endpoint with a user in the request body where all fields are filled in.
+- **Then**: You should receive a 201 response code, the user should be added to the application, and the zip code should be removed from the available zip codes in the application.
+
+**Scenario 2: Successful User Creation with Required Fields**
+
+- **Given**: You are an authorized user.
+- **When**: You send a POST request to the `/users` endpoint with a user in the request body where only the required fields are filled in.
+- **Then**: You should receive a 201 response code, and the user should be added to the application.
+
+**Scenario 3: User Creation with Incorrect Zip Code**
+
+- **Given**: You are an authorized user.
+- **When**: You send a POST request to the `/users` endpoint with a user in the request body where all fields are filled in, but the zip code is incorrect or unavailable.
+- **Then**: You should receive a 424 response code, and the user should not be added to the application.
+
+**Scenario 4: User Creation with Duplicate Name and Sex**
+
+- **Given**: You are an authorized user.
+- **When**: You send a POST request to the `/users` endpoint with a user in the request body that has the same name and sex as an existing user in the system.
+- **Then**: You should receive a 400 response code, and the user should not be added to the application.
