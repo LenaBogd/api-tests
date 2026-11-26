@@ -90,7 +90,6 @@ public final class TokenManager {
         Long expiresIn = response.getExpiresIn();
 
         if (expiresIn == null) {
-            // Срок неизвестен: возвращаем токен, но не храним для повторного использования.
             return new CachedToken(response.getAccessToken(), requestedAt);
         }
 

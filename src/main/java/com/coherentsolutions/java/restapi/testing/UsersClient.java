@@ -15,6 +15,8 @@ import java.util.List;
 import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.client.methods.RequestBuilder;
 import org.apache.http.client.config.RequestConfig;
+import org.apache.http.client.utils.URIBuilder;
+import java.net.URISyntaxException;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -67,14 +69,38 @@ public final class UsersClient implements AutoCloseable {
     }
 
     public HttpResult getUsers() throws IOException {
-        HttpGet request = new HttpGet(baseUrl + "/users");
-        request.setHeader(
-                HttpHeaders.AUTHORIZATION,
-                "Bearer " + tokenManager.getReadToken()
-        );
-        request.setHeader(HttpHeaders.ACCEPT, "application/json");
+        return getUsers(null, null, null);
+    }
 
-        return execute(request);
+    public HttpResult getUsers(
+            Integer olderThan,
+            Integer youngerThan,
+            UserPayload.Sex sex
+    ) throws IOException {
+        try {
+            URIBuilder uri = new URIBuilder(baseUrl + "/users");
+
+            if (olderThan != null) {
+                uri.addParameter("olderThan", olderThan.toString());
+            }
+            if (youngerThan != null) {
+                uri.addParameter("youngerThan", youngerThan.toString());
+            }
+            if (sex != null) {
+                uri.addParameter("sex", sex.name());
+            }
+
+            HttpGet request = new HttpGet(uri.build());
+            request.setHeader(
+                    HttpHeaders.AUTHORIZATION,
+                    "Bearer " + tokenManager.getReadToken()
+            );
+            request.setHeader(HttpHeaders.ACCEPT, "application/json");
+
+            return execute(request);
+        } catch (URISyntaxException e) {
+            throw new IOException("Could not build GET /users URL", e);
+        }
     }
 
     private HttpResult execute(HttpUriRequest request) throws IOException {
