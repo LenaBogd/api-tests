@@ -13,6 +13,7 @@ public final class TokenManager {
     private static TokenManager instance;
     private final String baseUrl;
 
+    // validUntil is the local cache reuse deadline, not the token's actual expiry.
     private record CachedToken(String value, Instant validUntil) {
         boolean isValid() {
             return Instant.now().isBefore(validUntil);
