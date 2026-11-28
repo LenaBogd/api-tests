@@ -182,29 +182,40 @@ class UserRetrievalTest {
                     UsersClient.HttpResult created = client.createUser(user);
                     assertEquals(201, created.statusCode(), created.body());
                 }
+                for (UserPayload.Sex requestedSex :
+                        List.of(UserPayload.Sex.FEMALE, UserPayload.Sex.MALE)) {
 
-                UsersClient.HttpResult response =
-                        client.getUsers(null, null, UserPayload.Sex.FEMALE);
-                assertEquals(200, response.statusCode(), response.body());
+                    UserPayload expected =
+                            requestedSex == UserPayload.Sex.FEMALE ? female : male;
+                    UserPayload excluded =
+                            requestedSex == UserPayload.Sex.FEMALE ? male : female;
 
-                List<UserPayload> users = client.parseUsers(response);
-                assertTrue(users.contains(female), "Female user is missing");
-                assertFalse(
-                        users.stream().anyMatch(user -> male.name().equals(user.name())),
-                        "Male user should not be returned"
-                );
-                assertTrue(
-                        users.stream().allMatch(user ->
-                                user.sex() == UserPayload.Sex.FEMALE),
-                        "Response contains a user with a different sex"
-                );
+                    UsersClient.HttpResult response =
+                            client.getUsers(null, null, requestedSex);
+                    assertEquals(200, response.statusCode(), response.body());
+
+                    List<UserPayload> users = client.parseUsers(response);
+                    assertTrue(
+                            users.contains(expected),
+                            "Missing " + requestedSex + " user: " + expected.name()
+                    );
+                    assertFalse(
+                            users.stream().anyMatch(user ->
+                                    excluded.name().equals(user.name())),
+                            "Unexpected user: " + excluded.name()
+                    );
+                    assertTrue(
+                            users.stream().allMatch(user -> user.sex() == requestedSex),
+                            "Response contains a user with a different sex"
+                    );
+                }
             } finally {
                 UsersClient.HttpResult response = client.getUsers();
                 assertEquals(200, response.statusCode(), response.body());
 
                 for (UserPayload user : client.parseUsers(response)) {
-                    if (user.name().equals(female.name())
-                            || user.name().equals(male.name())) {
+                    if (female.name().equals(user.name())
+                            || male.name().equals(user.name())) {
                         UsersClient.HttpResult deleted = client.deleteUser(user);
                         assertEquals(204, deleted.statusCode(), deleted.body());
                     }

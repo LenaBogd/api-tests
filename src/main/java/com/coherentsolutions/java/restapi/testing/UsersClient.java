@@ -11,12 +11,15 @@ import org.apache.http.impl.client.HttpClients;
 import org.apache.http.util.EntityUtils;
 import org.apache.http.client.methods.HttpGet;
 import com.fasterxml.jackson.core.type.TypeReference;
+
+import java.net.URI;
 import java.util.List;
 import org.apache.http.client.methods.HttpUriRequest;
 import org.apache.http.client.methods.RequestBuilder;
 import org.apache.http.client.config.RequestConfig;
 import org.apache.http.client.utils.URIBuilder;
 import java.net.URISyntaxException;
+import org.apache.http.client.methods.HttpPut;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -29,9 +32,7 @@ public final class UsersClient implements AutoCloseable {
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public UsersClient(String baseUrl) {
-        this.baseUrl = Objects.requireNonNull(baseUrl, "baseUrl")
-                .strip()
-                .replaceAll("/+$", "");
+        this.baseUrl = validateBaseUrl(baseUrl);
         this.tokenManager = TokenManager.getInstance(this.baseUrl);
         RequestConfig requestConfig = RequestConfig.custom()
                 .setConnectTimeout(5_000)
@@ -42,6 +43,34 @@ public final class UsersClient implements AutoCloseable {
         this.httpClient = HttpClients.custom()
                 .setDefaultRequestConfig(requestConfig)
                 .build();
+    }
+
+    private static String validateBaseUrl(String value) {
+        String normalized = Objects.requireNonNull(value, "baseUrl").strip();
+
+        final URI uri;
+        try {
+            uri = new URI(normalized);
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Invalid baseUrl", e);
+        }
+
+        boolean supportedScheme =
+                "http".equalsIgnoreCase(uri.getScheme())
+                        || "https".equalsIgnoreCase(uri.getScheme());
+
+        if (!supportedScheme
+                || uri.getHost() == null
+                || uri.getRawUserInfo() != null
+                || uri.getRawQuery() != null
+                || uri.getRawFragment() != null) {
+            throw new IllegalArgumentException(
+                    "baseUrl must be an HTTP(S) URL with a host "
+                            + "and without credentials, query, or fragment"
+            );
+        }
+
+        return normalized.replaceAll("/+$", "");
     }
 
     public HttpResult createUser(UserPayload user) throws IOException {
@@ -169,6 +198,23 @@ public final class UsersClient implements AutoCloseable {
                         ContentType.APPLICATION_JSON
                 ))
                 .build();
+
+        return execute(request);
+    }
+
+    public HttpResult updateUser(UpdateUserRequest update) throws IOException {
+        Objects.requireNonNull(update, "update");
+
+        HttpPut request = new HttpPut(baseUrl + "/users");
+        request.setHeader(
+                HttpHeaders.AUTHORIZATION,
+                "Bearer " + tokenManager.getWriteToken()
+        );
+        request.setHeader(HttpHeaders.ACCEPT, "application/json");
+        request.setEntity(new StringEntity(
+                objectMapper.writeValueAsString(update),
+                ContentType.APPLICATION_JSON
+        ));
 
         return execute(request);
     }
