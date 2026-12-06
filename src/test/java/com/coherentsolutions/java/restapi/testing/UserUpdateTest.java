@@ -1,14 +1,13 @@
 package com.coherentsolutions.java.restapi.testing;
 
 import org.junit.jupiter.api.Test;
-import java.util.HashSet;
-import java.util.Set;
+import org.junit.jupiter.api.function.Executable;
+
+import java.util.*;
 import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.assertAll;
 
 import java.io.IOException;
-import java.util.List;
-import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
@@ -24,21 +23,20 @@ class UserUpdateTest {
                 20, name, UserPayload.Sex.FEMALE, null
         );
         UserPayload newValues = new UserPayload(
-                30, name, UserPayload.Sex.FEMALE, null
+                30, name, UserPayload.Sex.MALE, null
         );
 
         try (UsersClient client = new UsersClient(BASE_URL)) {
-            try {
+            runWithCleanup(client, name, () -> {
                 UsersClient.HttpResult created = client.createUser(initial);
                 assertEquals(201, created.statusCode(), created.body());
 
-                UsersClient.HttpResult before = client.getUsers();
-                assertEquals(200, before.statusCode(), before.body());
+                List<UserPayload> originalUsers = findUsersByName(client, name);
 
-                List<UserPayload> originalUsers = client.parseUsers(before).stream()
-                        .filter(user -> name.equals(user.name()))
-                        .toList();
-                assertEquals(1, originalUsers.size(), "Original user not found");
+                assertEquals(
+                        1, originalUsers.size(),
+                        "Expected exactly one original user: " + name
+                );
 
                 UserPayload persisted = originalUsers.get(0);
                 UsersClient.HttpResult updated = client.updateUser(
@@ -46,28 +44,13 @@ class UserUpdateTest {
                 );
                 assertEquals(200, updated.statusCode(), updated.body());
 
-                UsersClient.HttpResult after = client.getUsers();
-                assertEquals(200, after.statusCode(), after.body());
-
-                List<UserPayload> matchingUsers = client.parseUsers(after).stream()
-                        .filter(user -> name.equals(user.name()))
-                        .toList();
+                List<UserPayload> matchingUsers = findUsersByName(client, name);
                 assertEquals(
                         List.of(newValues),
                         matchingUsers,
                         "User was not updated as requested"
                 );
-            } finally {
-                UsersClient.HttpResult users = client.getUsers();
-                assertEquals(200, users.statusCode(), users.body());
-
-                for (UserPayload user : client.parseUsers(users)) {
-                    if (name.equals(user.name())) {
-                        UsersClient.HttpResult deleted = client.deleteUser(user);
-                        assertEquals(204, deleted.statusCode(), deleted.body());
-                    }
-                }
-            }
+            });
         }
     }
 
@@ -77,11 +60,22 @@ class UserUpdateTest {
                 new HashSet<>(zipClient.getAvailableZipCodes());
 
         return IntStream.range(0, 100_000)
-                .mapToObj(number -> String.format("%05d", number))
+                .mapToObj(number -> String.format(Locale.ROOT, "%05d", number))
                 .filter(zip -> !available.contains(zip))
                 .findFirst()
                 .orElseThrow(() ->
                         new AssertionError("No unavailable ZIP code found"));
+    }
+
+    private List<UserPayload> findUsersByName(
+            UsersClient client, String name
+    ) throws IOException {
+        UsersClient.HttpResult response = client.getUsers();
+        assertEquals(200, response.statusCode(), response.body());
+
+        return client.parseUsers(response).stream()
+                .filter(user -> name.equals(user.name()))
+                .toList();
     }
 
     @Test
@@ -97,17 +91,16 @@ class UserUpdateTest {
 
             String unavailableZip = findUnavailableZipCode(zipClient);
 
-            try {
+            runWithCleanup(client, name, () -> {
                 UsersClient.HttpResult created = client.createUser(initial);
+
                 assertEquals(201, created.statusCode(), created.body());
 
-                UsersClient.HttpResult before = client.getUsers();
-                assertEquals(200, before.statusCode(), before.body());
-
-                List<UserPayload> originalUsers = client.parseUsers(before).stream()
-                        .filter(user -> name.equals(user.name()))
-                        .toList();
-                assertEquals(1, originalUsers.size(), "Original user not found");
+                List<UserPayload> originalUsers = findUsersByName(client, name);
+                assertEquals(
+                        1, originalUsers.size(),
+                        "Expected exactly one original user: " + name
+                );
 
                 UserPayload persisted = originalUsers.get(0);
                 UserPayload newValues = new UserPayload(
@@ -121,32 +114,16 @@ class UserUpdateTest {
                 assertAll(
                         () -> assertEquals(424, updated.statusCode(), updated.body()),
                         () -> {
-                            UsersClient.HttpResult after = client.getUsers();
-                            assertEquals(200, after.statusCode(), after.body());
-
-                            List<UserPayload> matchingUsers =
-                                    client.parseUsers(after).stream()
-                                            .filter(user -> name.equals(user.name()))
-                                            .toList();
-
+                            List<UserPayload> matchingUsers = findUsersByName(client, name);
                             assertEquals(
                                     List.of(persisted),
                                     matchingUsers,
-                                    "Rejected update changed the original user"
+                                    "Rejected update changed or removed user " + name
+                                            + " (unavailable ZIP: " + unavailableZip + ")"
                             );
                         }
                 );
-            } finally {
-                UsersClient.HttpResult users = client.getUsers();
-                assertEquals(200, users.statusCode(), users.body());
-
-                for (UserPayload user : client.parseUsers(users)) {
-                    if (name.equals(user.name())) {
-                        UsersClient.HttpResult deleted = client.deleteUser(user);
-                        assertEquals(204, deleted.statusCode(), deleted.body());
-                    }
-                }
-            }
+            });
         }
     }
 
@@ -159,21 +136,20 @@ class UserUpdateTest {
         );
 
         try (UsersClient client = new UsersClient(BASE_URL)) {
-            try {
+            runWithCleanup(client, name, () -> {
                 UsersClient.HttpResult created = client.createUser(initial);
                 assertEquals(201, created.statusCode(), created.body());
 
-                UsersClient.HttpResult before = client.getUsers();
-                assertEquals(200, before.statusCode(), before.body());
+                List<UserPayload> originalUsers = findUsersByName(client, name);
 
-                List<UserPayload> originalUsers = client.parseUsers(before).stream()
-                        .filter(user -> name.equals(user.name()))
-                        .toList();
-                assertEquals(1, originalUsers.size(), "Original user not found");
+                assertEquals(
+                        1, originalUsers.size(),
+                        "Expected exactly one original user: " + name
+                );
 
                 UserPayload persisted = originalUsers.get(0);
 
-                // sex == null
+                // UserPayload uses @JsonInclude(NON_NULL), so sex is omitted from the JSON.
                 UserPayload newValues = new UserPayload(30, name, null, null);
                 UsersClient.HttpResult updated = client.updateUser(
                         new UpdateUserRequest(persisted, newValues)
@@ -182,32 +158,59 @@ class UserUpdateTest {
                 assertAll(
                         () -> assertEquals(409, updated.statusCode(), updated.body()),
                         () -> {
-                            UsersClient.HttpResult after = client.getUsers();
-                            assertEquals(200, after.statusCode(), after.body());
-
-                            List<UserPayload> matchingUsers =
-                                    client.parseUsers(after).stream()
-                                            .filter(user -> name.equals(user.name()))
-                                            .toList();
-
+                            List<UserPayload> matchingUsers = findUsersByName(client, name);
                             assertEquals(
                                     List.of(persisted),
                                     matchingUsers,
-                                    "Rejected update changed the original user"
+                                    "Rejected update changed or removed user " + name
+                                            + " after a request without sex"
                             );
                         }
                 );
-            } finally {
-                UsersClient.HttpResult users = client.getUsers();
-                assertEquals(200, users.statusCode(), users.body());
+            });
+        }
+    }
 
-                for (UserPayload user : client.parseUsers(users)) {
-                    if (name.equals(user.name())) {
-                        UsersClient.HttpResult deleted = client.deleteUser(user);
-                        assertEquals(204, deleted.statusCode(), deleted.body());
-                    }
+    @FunctionalInterface
+    private interface TestAction {
+        void run() throws IOException;
+    }
+
+    private void runWithCleanup(
+            UsersClient client, String name, TestAction test
+    ) throws IOException {
+        Throwable originalFailure = null;
+
+        try {
+            test.run();
+        } catch (IOException | RuntimeException | Error failure) {
+            originalFailure = failure;
+            throw failure;
+        } finally {
+            try {
+                cleanupUsers(client, name);
+            } catch (IOException | RuntimeException | Error cleanupFailure) {
+                if (originalFailure == null) {
+                    throw cleanupFailure;
                 }
+                originalFailure.addSuppressed(cleanupFailure);
             }
         }
+    }
+
+    private void cleanupUsers(UsersClient client, String name) throws IOException {
+        UsersClient.HttpResult response = client.getUsers();
+        assertEquals(200, response.statusCode(), response.body());
+
+        List<Executable> deletions = new ArrayList<>();
+        for (UserPayload user : client.parseUsers(response)) {
+            if (name.equals(user.name())) {
+                deletions.add(() -> {
+                    UsersClient.HttpResult deleted = client.deleteUser(user);
+                    assertEquals(204, deleted.statusCode(), deleted.body());
+                });
+            }
+        }
+        assertAll("Cleanup for " + name, deletions);
     }
 }

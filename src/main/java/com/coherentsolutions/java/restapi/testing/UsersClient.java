@@ -42,6 +42,8 @@ public final class UsersClient implements AutoCloseable {
 
         this.httpClient = HttpClients.custom()
                 .setDefaultRequestConfig(requestConfig)
+                .disableRedirectHandling()
+                .disableAutomaticRetries()
                 .build();
     }
 
