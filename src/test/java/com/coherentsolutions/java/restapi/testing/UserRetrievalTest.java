@@ -1,11 +1,10 @@
 package com.coherentsolutions.java.restapi.testing;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 import java.io.IOException;
-import java.util.List;
-
-import java.util.UUID;
+import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -25,7 +24,7 @@ class UserRetrievalTest {
         );
 
         try (UsersClient client = new UsersClient(BASE_URL)) {
-            try {
+            runWithCleanup(client, () -> {
                 UsersClient.HttpResult firstCreated = client.createUser(first);
                 assertEquals(201, firstCreated.statusCode(), firstCreated.body());
 
@@ -36,20 +35,22 @@ class UserRetrievalTest {
                 assertEquals(200, response.statusCode(), response.body());
 
                 List<UserPayload> users = client.parseUsers(response);
-                assertTrue(users.contains(first), "First user is missing");
-                assertTrue(users.contains(second), "Second user is missing");
-            } finally {
-                UsersClient.HttpResult response = client.getUsers();
-                assertEquals(200, response.statusCode(), response.body());
+                assertEquals(
+                        List.of(first),
+                        users.stream()
+                                .filter(user -> first.name().equals(user.name()))
+                                .toList(),
+                        "Expected exactly one first user: " + first.name()
+                );
 
-                for (UserPayload user : client.parseUsers(response)) {
-                    if (user.name().equals(first.name())
-                            || user.name().equals(second.name())) {
-                        UsersClient.HttpResult deleted = client.deleteUser(user);
-                        assertEquals(204, deleted.statusCode(), deleted.body());
-                    }
-                }
-            }
+                assertEquals(
+                        List.of(second),
+                        users.stream()
+                                .filter(user -> second.name().equals(user.name()))
+                                .toList(),
+                        "Expected exactly one second user: " + second.name()
+                );
+            }, first.name(), second.name());
         }
     }
 
@@ -68,7 +69,7 @@ class UserRetrievalTest {
         );
 
         try (UsersClient client = new UsersClient(BASE_URL)) {
-            try {
+            runWithCleanup(client, () -> {
                 UsersClient.HttpResult firstCreated = client.createUser(younger);
                 assertEquals(201, firstCreated.statusCode(), firstCreated.body());
 
@@ -86,7 +87,13 @@ class UserRetrievalTest {
                         users.stream().anyMatch(user -> boundary.name().equals(user.name())),
                         "User aged exactly 30 should not be returned"
                 );
-                assertTrue(users.contains(older), "User aged 40 is missing");
+                assertEquals(
+                        List.of(older),
+                        users.stream()
+                                .filter(user -> older.name().equals(user.name()))
+                                .toList(),
+                        "Expected exactly one user aged 40: " + older.name()
+                );
                 assertFalse(
                         users.stream().anyMatch(user -> younger.name().equals(user.name())),
                         "User aged 20 should not be returned"
@@ -96,19 +103,7 @@ class UserRetrievalTest {
                                 user.age() != null && user.age() > 30),
                         "Response contains a user aged 30 or younger"
                 );
-            } finally {
-                UsersClient.HttpResult response = client.getUsers();
-                assertEquals(200, response.statusCode(), response.body());
-
-                for (UserPayload user : client.parseUsers(response)) {
-                    if (user.name().equals(younger.name())
-                            || user.name().equals(older.name())
-                            || user.name().equals(boundary.name())) {
-                        UsersClient.HttpResult deleted = client.deleteUser(user);
-                        assertEquals(204, deleted.statusCode(), deleted.body());
-                    }
-                }
-            }
+            }, younger.name(), older.name(), boundary.name());
         }
     }
 
@@ -127,7 +122,7 @@ class UserRetrievalTest {
         );
 
         try (UsersClient client = new UsersClient(BASE_URL)) {
-            try {
+            runWithCleanup(client, () -> {
                 for (UserPayload user : List.of(younger, boundary, older)) {
                     UsersClient.HttpResult created = client.createUser(user);
                     assertEquals(201, created.statusCode(), created.body());
@@ -137,7 +132,13 @@ class UserRetrievalTest {
                 assertEquals(200, response.statusCode(), response.body());
 
                 List<UserPayload> users = client.parseUsers(response);
-                assertTrue(users.contains(younger), "User aged 20 is missing");
+                assertEquals(
+                        List.of(younger),
+                        users.stream()
+                                .filter(user -> younger.name().equals(user.name()))
+                                .toList(),
+                        "Expected exactly one user aged 20: " + younger.name()
+                );
                 assertFalse(
                         users.stream().anyMatch(user ->
                                 boundary.name().equals(user.name())
@@ -149,19 +150,7 @@ class UserRetrievalTest {
                                 user.age() != null && user.age() < 30),
                         "Response contains a user aged 30 or older"
                 );
-            } finally {
-                UsersClient.HttpResult response = client.getUsers();
-                assertEquals(200, response.statusCode(), response.body());
-
-                for (UserPayload user : client.parseUsers(response)) {
-                    if (user.name().equals(younger.name())
-                            || user.name().equals(boundary.name())
-                            || user.name().equals(older.name())) {
-                        UsersClient.HttpResult deleted = client.deleteUser(user);
-                        assertEquals(204, deleted.statusCode(), deleted.body());
-                    }
-                }
-            }
+            }, younger.name(), older.name(), boundary.name());
         }
     }
 
@@ -177,49 +166,95 @@ class UserRetrievalTest {
         );
 
         try (UsersClient client = new UsersClient(BASE_URL)) {
-            try {
+            runWithCleanup(client, () -> {
                 for (UserPayload user : List.of(female, male)) {
                     UsersClient.HttpResult created = client.createUser(user);
                     assertEquals(201, created.statusCode(), created.body());
                 }
+                List<Executable> sexChecks = new ArrayList<>();
+
                 for (UserPayload.Sex requestedSex :
                         List.of(UserPayload.Sex.FEMALE, UserPayload.Sex.MALE)) {
+                    sexChecks.add(() -> {
+                        UserPayload expected =
+                                requestedSex == UserPayload.Sex.FEMALE ? female : male;
+                        UserPayload excluded =
+                                requestedSex == UserPayload.Sex.FEMALE ? male : female;
 
-                    UserPayload expected =
-                            requestedSex == UserPayload.Sex.FEMALE ? female : male;
-                    UserPayload excluded =
-                            requestedSex == UserPayload.Sex.FEMALE ? male : female;
+                        UsersClient.HttpResult response =
+                                client.getUsers(null, null, requestedSex);
+                        assertEquals(200, response.statusCode(), response.body());
 
-                    UsersClient.HttpResult response =
-                            client.getUsers(null, null, requestedSex);
-                    assertEquals(200, response.statusCode(), response.body());
-
-                    List<UserPayload> users = client.parseUsers(response);
-                    assertTrue(
-                            users.contains(expected),
-                            "Missing " + requestedSex + " user: " + expected.name()
-                    );
-                    assertFalse(
-                            users.stream().anyMatch(user ->
-                                    excluded.name().equals(user.name())),
-                            "Unexpected user: " + excluded.name()
-                    );
-                    assertTrue(
-                            users.stream().allMatch(user -> user.sex() == requestedSex),
-                            "Response contains a user with a different sex"
-                    );
+                        List<UserPayload> users = client.parseUsers(response);
+                        assertEquals(
+                                List.of(expected),
+                                users.stream()
+                                        .filter(user -> expected.name().equals(user.name()))
+                                        .toList(),
+                                "Expected exactly one " + requestedSex
+                                        + " user: " + expected.name()
+                        );
+                        assertFalse(
+                                users.stream().anyMatch(user ->
+                                        excluded.name().equals(user.name())),
+                                "Unexpected user: " + excluded.name()
+                        );
+                        assertTrue(
+                                users.stream().allMatch(user -> user.sex() == requestedSex),
+                                "Response contains a user with a different sex"
+                        );
+                    });
                 }
-            } finally {
-                UsersClient.HttpResult response = client.getUsers();
-                assertEquals(200, response.statusCode(), response.body());
 
-                for (UserPayload user : client.parseUsers(response)) {
-                    if (female.name().equals(user.name())
-                            || male.name().equals(user.name())) {
-                        UsersClient.HttpResult deleted = client.deleteUser(user);
-                        assertEquals(204, deleted.statusCode(), deleted.body());
-                    }
+                assertAll("GET /users by sex", sexChecks);
+            }, female.name(), male.name());
+        }
+    }
+
+    private void cleanupUsers(UsersClient client, String... fixtureNames)
+            throws IOException {
+        UsersClient.HttpResult response = client.getUsers();
+        assertEquals(200, response.statusCode(), response.body());
+
+        Set<String> names = new HashSet<>(Arrays.asList(fixtureNames));
+        List<Executable> deletions = new ArrayList<>();
+
+        for (UserPayload user : client.parseUsers(response)) {
+            String returnedName = user.name();
+            if (returnedName != null && names.contains(returnedName)) {
+                deletions.add(() -> {
+                    UsersClient.HttpResult deleted = client.deleteUser(user);
+                    assertEquals(204, deleted.statusCode(), deleted.body());
+                });
+            }
+        }
+
+        assertAll("Cleanup of test users", deletions);
+    }
+
+    @FunctionalInterface
+    private interface TestAction {
+        void run() throws IOException;
+    }
+
+    private void runWithCleanup(
+            UsersClient client, TestAction test, String... fixtureNames
+    ) throws IOException {
+        Throwable originalFailure = null;
+
+        try {
+            test.run();
+        } catch (IOException | RuntimeException | Error failure) {
+            originalFailure = failure;
+            throw failure;
+        } finally {
+            try {
+                cleanupUsers(client, fixtureNames);
+            } catch (IOException | RuntimeException | Error cleanupFailure) {
+                if (originalFailure == null) {
+                    throw cleanupFailure;
                 }
+                originalFailure.addSuppressed(cleanupFailure);
             }
         }
     }

@@ -4,6 +4,10 @@ import java.io.IOException;
 import java.time.Instant;
 import java.util.Objects;
 
+/**
+ * Caches read and write OAuth tokens for one configured base URL.
+ * The OAuth client is registered for cleanup at JVM shutdown.
+ */
 public final class TokenManager {
     private static final long EXPIRY_MARGIN_SECONDS = 30;
 
@@ -114,6 +118,9 @@ public final class TokenManager {
         return new CachedToken(response.getAccessToken(), validUntil);
     }
 
+    /**
+     * Clears local token caches without revoking tokens or changing the base URL.
+     */
     public synchronized void clearTokens() {
         readToken = null;
         writeToken = null;

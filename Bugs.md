@@ -1,14 +1,13 @@
-Bug report
+# Bug report
 
-## Bug N1: 
-Title: Incorrect response status code for GET /zip-codes
+## Bug N1: GET /zip-codes returns 201 instead of 200
 Severity: Low
 Endpoint: GET /zip-codes
 Requirement reference: Swagger, GET /zip-codes — 200 OK.
 
 Preconditions:
 - Auth: Authorization: Bearer <token>
-- Headers: Accept: application/json; Content-Type: application/json
+- Headers: Accept: application/json
 
 Steps to reproduce:
 1. Given I am authorized user
@@ -16,26 +15,32 @@ Steps to reproduce:
 3. Then I verify the response code
 
 Actual result:
-   GET /zip-codes STATUS: 201
-   GET /zip-codes BODY: ["12345","ABCDE","64797","12345","12345","74310","23456"]
+- GET /zip-codes STATUS: 201
+- GET /zip-codes BODY: ["12345","ABCDE","64797","12345","12345","74310","23456"]
 
 Expected result:
 - GET /zip-codes returns HTTP 200 OK, as documented in Swagger.
 - This report evaluates only the HTTP status; ZIP-code duplicates are covered in Bug N2.
 
-Note: test environment: http://localhost:49000,
-      may require clean DB or dedicated test environment to reproduce consistently
+Environment: http://localhost:49000
+Web-service logs: not captured in the recorded run.
 
-## Bug N2: 
-Title: Duplicates of available zip codes should not be added using Post request /zip-codes/expand
+## Bug N2: POST /zip-codes/expand adds duplicate available ZIP codes
 Severity: Medium
 Endpoint: POST /zip-codes/expand
+Environment: http://localhost:49000
+Requirement reference: Task 20, Scenario #3 — POST /zip-codes/expand
+returns 201 and leaves no duplicate ZIP codes in the available list.
+
+### Shared preconditions
+
+- Use valid authorization for GET /zip-codes, GET /users,
+  and POST /zip-codes/expand.
+- Send `Accept: application/json`. For POST, send
+  `Content-Type: application/json`.
+- No other client changes the ZIP-code list during reproduction.
 
 ### Variant A: ZIP already available before POST.
-Preconditions:
-- Auth: Authorization: Bearer <token>
-- Headers: Accept: application/json; Content-Type: application/json
-
 Steps to reproduce:
 1. Given I am authorized user
 2. When I send GET request to /zip-codes endpoint 
@@ -48,9 +53,11 @@ Steps to reproduce:
 7. Then I verify that duplicates of zip code = "12345" is not present
 
 Actual result:
-There is duplicate of zip code = "12345" in the response body
-GET /zip-codes STATUS: 201
-GET /zip-codes BODY: ["12345","ABCDE","64797","12345"]
+- There is duplicate of zip code = "12345" in the response body
+- GET /zip-codes STATUS: 201
+- GET /zip-codes BODY: ["12345","ABCDE","64797","12345"]
+- The POST /zip-codes/expand status and response body were not
+  captured in the recorded run.
 
 Expected result:
 - POST /zip-codes/expand does not add another "12345".
@@ -59,7 +66,9 @@ Expected result:
 
 ### Variant B: new ZIP repeated within one POST body
 Precondition:
-- ZIP code "00001" is absent from the available ZIP codes and is not assigned to a user.
+- Before POST, call GET /zip-codes and confirm that "00001"
+  occurs zero times. Call GET /users and confirm that no user
+  has zipCode "00001".
 
 Steps:
 1. Send POST /zip-codes/expand with body:
@@ -78,14 +87,15 @@ Expected result:
 Evidence:
 - ZipCodesTest.duplicatedZipCodesInRequestShouldBeAddedOnlyOnce:
   expected 1 occurrence, actual 3.
+- Web-service logs: not captured in the recorded run.
 
-Note: test environment: http://localhost:49000,
-      may require clean DB or dedicated test environment to reproduce consistently
-
-## Bug N3: 
-Title: Zip codes already assigned to a user should not be added to available zip codes using Post request /zip-codes/expand
+## Bug N3: POST /zip-codes/expand makes an assigned ZIP available again
 Severity: Medium
 Endpoint: POST /zip-codes/expand
+Environment: http://localhost:49000
+Requirement reference: Task 20, Scenarios #2 and #4 — submitted ZIP
+codes are added to the available list, with no duplication between
+available and already used ZIP codes.
 
 Preconditions:
 - Auth: Authorization: Bearer <token>
@@ -115,19 +125,19 @@ Steps to reproduce:
 Actual result:
 - POST /zip-codes/expand returns 201.
 - The assigned ZIP code "12345" appears in available ZIP codes again.
+- The exact value of `<new-zip>` and its occurrence count after POST
+    were not captured in the recorded run.
 
 Expected result:
 - POST returns 201.
 - "12345" remains unavailable; the new ZIP code is added once.
 
 Evidence:
-- ZipCodesTest.usedZipCodeShouldNotBeAddedToAvailableCodes()`
-  compares the complete available-ZIP list after expansion with the expected list.
-  In the recorded run, the assigned ZIP "12345" appeared again.
+- `ZipCodesTest.usedZipCodeShouldNotBeAddedToAvailableCodes()` reported:
+  "Assigned ZIP code was added back: 12345".
+- The full GET /zip-codes response and the exact `<new-zip>` value
+  from that run were not captured.
 - Web-service logs: not available.
-
-Note: test environment: http://localhost:49000,
-      may require clean DB or dedicated test environment to reproduce consistently
 
 ## Bug N4: POST /users creates duplicate name + sex
 Severity: Medium
@@ -167,7 +177,7 @@ Evidence:
   the original record. The test also checks that the original record is unchanged.
 - Web-service logs: not available.
 
-## Bug N5: PUT /users removes an existing user when the new ZIP code is unavailable
+## Bug N5: Original user is not returned after PUT /users rejects an unavailable ZIP code
 
 Severity: Critical  
 Endpoint: PUT /users  
@@ -178,7 +188,10 @@ Requirement reference: Task 50, Scenario 2; Swagger PUT /users — HTTP 424 for 
 
 - The API is running.
 - Valid write authorization is available for POST and PUT /users; valid read authorization is available for GET requests.
-- Choose a unique name and a ZIP code absent from the current GET /zip-codes response.
+- Choose a unique user name.
+- Immediately before PUT, call GET /zip-codes. Choose a five-digit ZIP
+  absent from that response and use it instead of `<unavailable-zip>`
+  in the PUT body.
 
 ### Steps to reproduce
 
@@ -214,7 +227,8 @@ Requirement reference: Task 50, Scenario 2; Swagger PUT /users — HTTP 424 for 
 ### Actual result
 
 - PUT /users returns HTTP 424.
-- GET /users returns **zero** users with the original name: the existing user has disappeared.
+- The subsequent GET /users returns HTTP 200 but finds zero users with the original unique name.
+- The API results do not establish whether the record was physically deleted or changed elsewhere.
 
 ### Expected result
 
@@ -223,11 +237,16 @@ Requirement reference: Task 50, Scenario 2; Swagger PUT /users — HTTP 424 for 
 
 ### Impact and evidence
 
-A rejected update causes loss of an existing user record.
+The rejected update does not preserve the original user's observable state.
+
+The test selected an unavailable ZIP dynamically. Its exact value and
+the full GET /zip-codes response were not captured in the recorded run.
+
+Web-service logs: not captured in the recorded run.
 
 `UserUpdateTest.shouldNotUpdateUserWithUnavailableZipCode` reproduced the failure twice. The assertion expected the original `UserPayload` but received an empty list (`Actual: []`).
 
-## Bug N6: PUT /users removes an existing user when a required field is missing
+## Bug N6: Original user is not returned after PUT /users rejects missing required fields
 
 Severity: Critical  
 Endpoint: PUT /users  
@@ -270,7 +289,8 @@ Related: Bug N5 describes the same data-loss symptom for an unavailable ZIP code
 ### Actual result
 
 - PUT /users returns HTTP 409.
-- GET /users returns zero users with the original name. The existing record has disappeared.
+- The subsequent GET /users returns HTTP 200 but finds zero users with the original unique name.
+- The API results do not establish whether the record was physically deleted or changed elsewhere.
 
 ### Expected result
 
@@ -279,6 +299,71 @@ Related: Bug N5 describes the same data-loss symptom for an unavailable ZIP code
 
 ### Impact and evidence
 
-A rejected update causes loss of an existing user record.
+The rejected update does not preserve the original user's observable state.
+
+The JSON above is a reproduction example. The exact outgoing HTTP
+request body from the recorded test run was not captured.
+
+Web-service logs: not captured in the recorded run.
 
 `UserUpdateTest.shouldNotUpdateUserWhenRequiredFieldIsMissing` failed its state check: expected the original `UserPayload`, actual result was an empty list (`Actual: []`).
+
+## Bug N7: DELETE /users reports success but does not delete a user when only required fields are sent
+
+Severity: High  
+Endpoint: DELETE /users  
+Environment: http://localhost:49000  
+Requirement reference: Task 60, Scenario 2; Swagger DELETE /users — `name` and `sex` are required, HTTP 204 means successful deletion.
+
+### Preconditions
+
+- Valid write authorization for POST and DELETE /users and read authorization for GET requests.
+- ZIP code `23456` is available once and is not assigned to a user.
+- Use a unique user name.
+
+### Steps to reproduce
+
+1. Create a user with POST /users:
+
+   ```json
+   {
+     "age": 35,
+     "name": "task60-required-<unique-id>",
+     "sex": "MALE",
+     "zipCode": "23456"
+   }
+   ```
+
+2. Confirm HTTP 201, verify the user appears in GET /users, and verify `23456` is no longer available.
+3. Send DELETE /users with **only the required fields**:
+
+   ```json
+   {
+     "name": "task60-required-<unique-id>",
+     "sex": "MALE"
+   }
+   ```
+
+4. Call GET /users and GET /zip-codes.
+
+### Actual result
+
+- DELETE /users returns HTTP 204.
+- The user still appears in GET /users.
+- ZIP code `23456` remains unavailable (zero occurrences in GET /zip-codes).
+
+### Expected result
+
+- DELETE /users returns HTTP 204.
+- The user is absent from GET /users.
+- ZIP code `23456` is available again.
+
+### Evidence
+
+`UserDeletionTest.shouldDeleteUserWithRequiredFieldsOnly`:
+- `Deleted user still exists`: expected `false`, actual `true`.
+- `ZIP was not returned exactly once: 23456`: expected `1`, actual `0`.
+- The JSON above is a reproduction example. The exact outgoing HTTP
+  request body from the recorded test run was not captured.
+
+These checks ran before the test's cleanup block. Web-service logs: not available.
