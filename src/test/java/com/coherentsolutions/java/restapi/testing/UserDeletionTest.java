@@ -177,8 +177,8 @@ class UserDeletionTest {
     }
 
     @Test
-    //Scenario 3: User Deletion with Missing Required Fields
-    void shouldNotDeleteUserWhenRequiredFieldIsMissing() throws IOException {
+    //Scenario 3: User Deletion with Missing Required Field - sex
+    void shouldNotDeleteUserWhenSexIsMissing() throws IOException {
         String name = "task60-missing-" + UUID.randomUUID();
 
         try (UsersClient client = new UsersClient(BASE_URL);
@@ -210,6 +210,82 @@ class UserDeletionTest {
                 //JSON DELETE has only name.
                 UserPayload missingSex = new UserPayload(null, name, null, null);
                 UsersClient.HttpResult deleted = client.deleteUser(missingSex);
+
+                assertAll(
+                        () -> assertEquals(409, deleted.statusCode(), deleted.body()),
+                        () -> {
+                            UsersClient.HttpResult after = client.getUsers();
+                            assertEquals(200, after.statusCode(), after.body());
+
+                            List<UserPayload> matching =
+                                    client.parseUsers(after).stream()
+                                            .filter(user -> name.equals(user.name()))
+                                            .toList();
+
+                            assertEquals(
+                                    List.of(persisted),
+                                    matching,
+                                    "Rejected DELETE changed the user"
+                            );
+                        },
+                        () -> assertEquals(
+                                0,
+                                Collections.frequency(
+                                        zipClient.getAvailableZipCodes(), zipCode
+                                ),
+                                "Rejected DELETE returned the assigned ZIP"
+                        )
+                );
+            } finally {
+                UsersClient.HttpResult users = client.getUsers();
+                assertEquals(200, users.statusCode(), users.body());
+
+                for (UserPayload user : client.parseUsers(users)) {
+                    if (name.equals(user.name())) {
+                        UsersClient.HttpResult cleanup = client.deleteUser(user);
+                        assertEquals(204, cleanup.statusCode(), cleanup.body());
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+        //Scenario 3: User Deletion with Missing Required Field - name
+    void shouldNotDeleteUserWhenNameIsMissing() throws IOException {
+        String name = "task60-missing-name-" + UUID.randomUUID();
+
+        try (UsersClient client = new UsersClient(BASE_URL);
+             ZipCodesClient zipClient = new ZipCodesClient(BASE_URL)) {
+
+            String zipCode = findAvailableZip(client, zipClient);
+            UserPayload fixture = new UserPayload(
+                    25, name, UserPayload.Sex.FEMALE, zipCode
+            );
+
+            try {
+                UsersClient.HttpResult created = client.createUser(fixture);
+                assertEquals(201, created.statusCode(), created.body());
+
+                UsersClient.HttpResult before = client.getUsers();
+                assertEquals(200, before.statusCode(), before.body());
+
+                List<UserPayload> originalUsers = client.parseUsers(before).stream()
+                        .filter(user -> name.equals(user.name()))
+                        .toList();
+                assertEquals(1, originalUsers.size(), "Created user not found: " + name);
+
+                UserPayload persisted = originalUsers.get(0);
+                assertFalse(
+                        zipClient.getAvailableZipCodes().contains(zipCode),
+                        "ZIP remained available after creation: " + zipCode
+                );
+
+                // JSON DELETE has only sex; name is omitted.
+                UserPayload missingName = new UserPayload(
+                        null, null, persisted.sex(), null
+                );
+                UsersClient.HttpResult deleted = client.deleteUser(missingName);
 
                 assertAll(
                         () -> assertEquals(409, deleted.statusCode(), deleted.body()),

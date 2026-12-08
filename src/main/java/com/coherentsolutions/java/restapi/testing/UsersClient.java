@@ -24,6 +24,7 @@ import org.apache.http.client.methods.HttpPut;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Objects;
+import org.apache.http.entity.mime.MultipartEntityBuilder;
 
 public final class UsersClient implements AutoCloseable {
     private final String baseUrl;
@@ -217,6 +218,31 @@ public final class UsersClient implements AutoCloseable {
                 objectMapper.writeValueAsString(update),
                 ContentType.APPLICATION_JSON
         ));
+
+        return execute(request);
+    }
+
+    public HttpResult uploadUsers(List<UserPayload> users) throws IOException {
+        Objects.requireNonNull(users, "users");
+
+        HttpPost request = new HttpPost(baseUrl + "/users/upload");
+        request.setHeader(
+                HttpHeaders.AUTHORIZATION,
+                "Bearer " + tokenManager.getWriteToken()
+        );
+        request.setHeader(HttpHeaders.ACCEPT, "application/json");
+
+        byte[] json = objectMapper.writeValueAsBytes(users);
+        request.setEntity(
+                MultipartEntityBuilder.create()
+                        .addBinaryBody(
+                                "file",
+                                json,
+                                ContentType.APPLICATION_JSON,
+                                "users.json"
+                        )
+                        .build()
+        );
 
         return execute(request);
     }
