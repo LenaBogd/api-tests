@@ -26,6 +26,9 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
 import org.apache.http.client.config.RequestConfig;
+import io.qameta.allure.Issue;
+import io.qameta.allure.Allure;
+import io.qameta.allure.Step;
 
 public class ZipCodesTest {
     private static final String BASE_URL = "http://localhost:49000";
@@ -123,6 +126,7 @@ public class ZipCodesTest {
                         new AssertionError("No unused ZIP code found"));
     }
 
+    @Step("GET /zip-codes: retrieve available ZIP codes")
     private ZipCodesResult getAvailableZipCodes()
             throws IOException {
 
@@ -154,6 +158,12 @@ public class ZipCodesTest {
                                 StandardCharsets.UTF_8
                         );
             }
+            Allure.addAttachment(
+                    "GET /zip-codes - response",
+                    "text/plain",
+                    "HTTP " + actualStatusCode + "\n" + responseBody,
+                    ".txt"
+            );
 // GET /zip-codes currently returns 201 (see Bugs.md, Bug N1).
 // Allow state checks to continue; the dedicated GET test still requires 200.
             if (actualStatusCode != HttpStatus.SC_OK
@@ -189,22 +199,26 @@ public class ZipCodesTest {
         }
     }
 
+    @Step("POST /zip-codes/expand: add ZIP codes")
     private PostResult postNewZipCodes(List<String> newZipCodes)
             throws IOException {
-        String writeToken =
-                TokenManager.getInstance(BASE_URL).getWriteToken();
+        String requestBody = objectMapper.writeValueAsString(newZipCodes);
 
-        HttpPost request =
-                new HttpPost(BASE_URL + ZIP_CODES_EXPAND_ENDPOINT);
-        request.setHeader(
-                HttpHeaders.AUTHORIZATION,
-                "Bearer " + writeToken
+        Allure.addAttachment(
+                "POST /zip-codes/expand - request",
+                "application/json",
+                requestBody,
+                ".json"
         );
+
+        String writeToken = TokenManager.getInstance(BASE_URL).getWriteToken();
+
+        HttpPost request = new HttpPost(BASE_URL + ZIP_CODES_EXPAND_ENDPOINT);
+        request.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + writeToken);
         request.setHeader(HttpHeaders.ACCEPT, "application/json");
-        request.setEntity(new StringEntity(
-                objectMapper.writeValueAsString(newZipCodes),
-                ContentType.APPLICATION_JSON
-        ));
+        request.setEntity(
+                new StringEntity(requestBody, ContentType.APPLICATION_JSON)
+        );
 
         try (CloseableHttpResponse response = httpClient.execute(request)) {
             String body = response.getEntity() == null
@@ -214,14 +228,21 @@ public class ZipCodesTest {
                     StandardCharsets.UTF_8
             );
 
-            return new PostResult(
-                    response.getStatusLine().getStatusCode(),
-                    body
+            int statusCode = response.getStatusLine().getStatusCode();
+
+            Allure.addAttachment(
+                    "POST /zip-codes/expand - response",
+                    "text/plain",
+                    "HTTP " + statusCode + "\n" + body,
+                    ".txt"
             );
+
+            return new PostResult(statusCode, body);
         }
     }
 
     @Test
+    @Issue("N1")
     //Scenario #1
     void authorizedUserShouldGetAvailableZipCodes() throws IOException {
         ZipCodesResult result = getAvailableZipCodes();
@@ -236,32 +257,8 @@ public class ZipCodesTest {
     }
 
     @Test
-    void userWithoutTokenShouldNotGetAvailableZipCodes()
-            throws IOException {
-
-        HttpGet request =
-                new HttpGet(BASE_URL + ZipCodesTest.ZIP_CODES_ENDPOINT);
-
-        try (CloseableHttpResponse response =
-                     httpClient.execute(request)) {
-
-            int actualStatusCode =
-                    response.getStatusLine().getStatusCode();
-
-            String responseBody = response.getEntity() == null
-                    ? ""
-                    : EntityUtils.toString(
-                    response.getEntity(),
-                    StandardCharsets.UTF_8
-            );
-
-            assertEquals(
-                    HttpStatus.SC_UNAUTHORIZED,
-                    actualStatusCode,
-                    "Request without token should return 401. Response: "
-                            + responseBody
-            );
-        }
+    void userWithoutTokenShouldNotGetAvailableZipCodes() throws IOException {
+        assertGetZipCodesWithoutTokenRejected();
     }
 
     @Test
@@ -295,6 +292,7 @@ public class ZipCodesTest {
     }
 
     @Test
+    @Issue("N2")
     //Scenario #3
     void duplicatedZipCodesInRequestShouldBeAddedOnlyOnce() throws IOException {
         List<String> before = getAvailableZipCodes().zipCodes();
@@ -322,6 +320,7 @@ public class ZipCodesTest {
     }
 
     @Test
+    @Issue("N3")
    //Scenario #4
     void usedZipCodeShouldNotBeAddedToAvailableCodes() throws IOException {
         List<String> availableBefore = getAvailableZipCodes().zipCodes();
@@ -354,7 +353,7 @@ public class ZipCodesTest {
             );
 
             UsersClient.HttpResult created =
-                    usersClient.createUser(usedZipTestUser);
+                    createZipTestUser(usersClient, usedZipTestUser);
             assertEquals(201, created.statusCode(), created.body());
 
             List<String> afterCreation = getAvailableZipCodes().zipCodes();
@@ -390,27 +389,9 @@ public class ZipCodesTest {
         List<String> before = getAvailableZipCodes().zipCodes();
         String newZip = findUnusedZipCode(before);
 
-        HttpPost request = new HttpPost(BASE_URL + ZIP_CODES_EXPAND_ENDPOINT);
-        request.setHeader(
-                HttpHeaders.ACCEPT,
-                ContentType.APPLICATION_JSON.getMimeType()
-        );
-        request.setEntity(new StringEntity(
-                objectMapper.writeValueAsString(List.of(newZip)),
-                ContentType.APPLICATION_JSON
-        ));
-
-        final int statusCode;
-        final String responseBody;
-        try (CloseableHttpResponse response = httpClient.execute(request)) {
-            statusCode = response.getStatusLine().getStatusCode();
-            responseBody = response.getEntity() == null
-                    ? ""
-                    : EntityUtils.toString(
-                    response.getEntity(),
-                    StandardCharsets.UTF_8
-            );
-        }
+        PostResult unauthorized = postZipCodesWithoutToken(List.of(newZip));
+        int statusCode = unauthorized.statusCode();
+        String responseBody = unauthorized.rawBody();
 
         assertAll(
                 () -> assertEquals(
@@ -427,5 +408,89 @@ public class ZipCodesTest {
                     );
                 }
         );
+    }
+
+    @Step("POST /users: assign ZIP to test user")
+    private UsersClient.HttpResult createZipTestUser(
+            UsersClient usersClient, UserPayload user
+    ) throws IOException {
+        Allure.addAttachment(
+                "POST /users - request",
+                "application/json",
+                objectMapper.writeValueAsString(user),
+                ".json"
+        );
+
+        UsersClient.HttpResult response = usersClient.createUser(user);
+
+        Allure.addAttachment(
+                "POST /users - response",
+                "text/plain",
+                "HTTP " + response.statusCode() + "\n" + response.body(),
+                ".txt"
+        );
+
+        return response;
+    }
+
+    @Step("POST /zip-codes/expand: send request without token")
+    private PostResult postZipCodesWithoutToken(List<String> zipCodes)
+            throws IOException {
+        String requestBody = objectMapper.writeValueAsString(zipCodes);
+
+        Allure.addAttachment(
+                "POST /zip-codes/expand - request without token",
+                "application/json",
+                requestBody,
+                ".json"
+        );
+
+        HttpPost request = new HttpPost(BASE_URL + ZIP_CODES_EXPAND_ENDPOINT);
+        request.setHeader(HttpHeaders.ACCEPT, ContentType.APPLICATION_JSON.getMimeType());
+        request.setEntity(new StringEntity(requestBody, ContentType.APPLICATION_JSON));
+
+        try (CloseableHttpResponse response = httpClient.execute(request)) {
+            int statusCode = response.getStatusLine().getStatusCode();
+            String body = response.getEntity() == null
+                    ? ""
+                    : EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
+
+            Allure.addAttachment(
+                    "POST /zip-codes/expand - response without token",
+                    "text/plain",
+                    "HTTP " + statusCode + "\n" + body,
+                    ".txt"
+            );
+
+            return new PostResult(statusCode, body);
+        }
+    }
+
+    @Step("GET /zip-codes: verify request without token is rejected")
+    private void assertGetZipCodesWithoutTokenRejected() throws IOException {
+        HttpGet request = new HttpGet(BASE_URL + ZIP_CODES_ENDPOINT);
+
+        try (CloseableHttpResponse response = httpClient.execute(request)) {
+            int statusCode = response.getStatusLine().getStatusCode();
+            String body = response.getEntity() == null
+                    ? ""
+                    : EntityUtils.toString(
+                    response.getEntity(),
+                    StandardCharsets.UTF_8
+            );
+
+            Allure.addAttachment(
+                    "GET /zip-codes - response without token",
+                    "text/plain",
+                    "HTTP " + statusCode + "\n" + body,
+                    ".txt"
+            );
+
+            assertEquals(
+                    HttpStatus.SC_UNAUTHORIZED,
+                    statusCode,
+                    "Request without token should return 401. Response: " + body
+            );
+        }
     }
 }

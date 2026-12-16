@@ -6,6 +6,10 @@ import java.util.List;
 import java.util.Objects;
 import org.junit.jupiter.api.Test;
 import java.util.UUID;
+import io.qameta.allure.Issue;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.qameta.allure.Allure;
+import io.qameta.allure.Step;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -15,6 +19,27 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class UserDeletionTest {
     private static final String BASE_URL =
             System.getProperty("baseUrl", "http://localhost:49000");
+
+    @Step("DELETE /users: delete user")
+    private UsersClient.HttpResult deleteUserWithReport(
+            UsersClient client, UserPayload user
+    ) throws IOException {
+        String requestBody = new ObjectMapper()
+                .writerWithDefaultPrettyPrinter()
+                .writeValueAsString(user);
+        Allure.addAttachment(
+                "DELETE /users - request", "application/json", requestBody, ".json"
+        );
+
+        UsersClient.HttpResult response = client.deleteUser(user);
+        Allure.addAttachment(
+                "DELETE /users - response",
+                "text/plain",
+                "HTTP " + response.statusCode() + "\n" + response.body(),
+                ".txt"
+        );
+        return response;
+    }
 
     private String findAvailableZip(
             UsersClient client,
@@ -71,7 +96,7 @@ class UserDeletionTest {
                         "ZIP remained available after user creation: " + zipCode
                 );
 
-                UsersClient.HttpResult deleted = client.deleteUser(persisted);
+                UsersClient.HttpResult deleted = deleteUserWithReport(client,persisted);
 
                 assertAll(
                         () -> assertEquals(204, deleted.statusCode(), deleted.body()),
@@ -107,6 +132,7 @@ class UserDeletionTest {
     }
 
     @Test
+    @Issue("N7")
     //Scenario 2: Successful User Deletion with Required Fields Only
     void shouldDeleteUserWithRequiredFieldsOnly() throws IOException {
         String name = "task60-required-" + UUID.randomUUID();
@@ -141,7 +167,7 @@ class UserDeletionTest {
                 UserPayload requiredOnly = new UserPayload(
                         null, name, UserPayload.Sex.MALE, null
                 );
-                UsersClient.HttpResult deleted = client.deleteUser(requiredOnly);
+                UsersClient.HttpResult deleted = deleteUserWithReport(client,requiredOnly);
 
                 assertAll(
                         () -> assertEquals(204, deleted.statusCode(), deleted.body()),
@@ -209,7 +235,7 @@ class UserDeletionTest {
 
                 //JSON DELETE has only name.
                 UserPayload missingSex = new UserPayload(null, name, null, null);
-                UsersClient.HttpResult deleted = client.deleteUser(missingSex);
+                UsersClient.HttpResult deleted = deleteUserWithReport(client,missingSex);
 
                 assertAll(
                         () -> assertEquals(409, deleted.statusCode(), deleted.body()),
@@ -285,7 +311,7 @@ class UserDeletionTest {
                 UserPayload missingName = new UserPayload(
                         null, null, persisted.sex(), null
                 );
-                UsersClient.HttpResult deleted = client.deleteUser(missingName);
+                UsersClient.HttpResult deleted = deleteUserWithReport(client,missingName);
 
                 assertAll(
                         () -> assertEquals(409, deleted.statusCode(), deleted.body()),

@@ -2,6 +2,8 @@ package com.coherentsolutions.java.restapi.testing;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.function.Executable;
+import io.qameta.allure.Allure;
+import io.qameta.allure.Step;
 
 import java.io.IOException;
 import java.util.*;
@@ -31,7 +33,7 @@ class UserRetrievalTest {
                 UsersClient.HttpResult secondCreated = client.createUser(second);
                 assertEquals(201, secondCreated.statusCode(), secondCreated.body());
 
-                UsersClient.HttpResult response = client.getUsers();
+                UsersClient.HttpResult response = getUsersWithReport(client, null, null,null);
                 assertEquals(200, response.statusCode(), response.body());
 
                 List<UserPayload> users = client.parseUsers(response);
@@ -79,7 +81,7 @@ class UserRetrievalTest {
                 UsersClient.HttpResult boundaryCreated = client.createUser(boundary);
                 assertEquals(201, boundaryCreated.statusCode(), boundaryCreated.body());
 
-                UsersClient.HttpResult response = client.getUsers(30, null, null);
+                UsersClient.HttpResult response = getUsersWithReport(client,30, null, null);
                 assertEquals(200, response.statusCode(), response.body());
 
                 List<UserPayload> users = client.parseUsers(response);
@@ -128,7 +130,7 @@ class UserRetrievalTest {
                     assertEquals(201, created.statusCode(), created.body());
                 }
 
-                UsersClient.HttpResult response = client.getUsers(null, 30, null);
+                UsersClient.HttpResult response = getUsersWithReport(client, null, 30, null);
                 assertEquals(200, response.statusCode(), response.body());
 
                 List<UserPayload> users = client.parseUsers(response);
@@ -182,7 +184,7 @@ class UserRetrievalTest {
                                 requestedSex == UserPayload.Sex.FEMALE ? male : female;
 
                         UsersClient.HttpResult response =
-                                client.getUsers(null, null, requestedSex);
+                                getUsersWithReport(client, null, null, requestedSex);
                         assertEquals(200, response.statusCode(), response.body());
 
                         List<UserPayload> users = client.parseUsers(response);
@@ -257,5 +259,35 @@ class UserRetrievalTest {
                 originalFailure.addSuppressed(cleanupFailure);
             }
         }
+    }
+
+    @Step("GET /users: retrieve users")
+    private UsersClient.HttpResult getUsersWithReport(
+            UsersClient client,
+            Integer olderThan,
+            Integer youngerThan,
+            UserPayload.Sex sex
+    ) throws IOException {
+        Allure.addAttachment(
+                "GET /users - filters",
+                "text/plain",
+                "olderThan=" + olderThan
+                        + "\nyoungerThan=" + youngerThan
+                        + "\nsex=" + sex,
+                ".txt"
+        );
+
+        UsersClient.HttpResult response =
+                olderThan == null && youngerThan == null && sex == null
+                        ? client.getUsers()
+                        : client.getUsers(olderThan, youngerThan, sex);
+
+        Allure.addAttachment(
+                "GET /users - response",
+                "text/plain",
+                "HTTP " + response.statusCode() + "\n" + response.body(),
+                ".txt"
+        );
+        return response;
     }
 }

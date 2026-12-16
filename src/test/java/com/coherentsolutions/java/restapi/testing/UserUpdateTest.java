@@ -6,6 +6,10 @@ import org.junit.jupiter.api.function.Executable;
 import java.util.*;
 import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.assertAll;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.qameta.allure.Allure;
+import io.qameta.allure.Step;
+import io.qameta.allure.Issue;
 
 import java.io.IOException;
 
@@ -39,7 +43,7 @@ class UserUpdateTest {
                 );
 
                 UserPayload persisted = originalUsers.get(0);
-                UsersClient.HttpResult updated = client.updateUser(
+                UsersClient.HttpResult updated = updateUserWithReport(client,
                         new UpdateUserRequest(persisted, newValues)
                 );
                 assertEquals(200, updated.statusCode(), updated.body());
@@ -79,6 +83,7 @@ class UserUpdateTest {
     }
 
     @Test
+    @Issue("N5")
     //Scenario 2: User Update with Incorrect Zip Code
     void shouldNotUpdateUserWithUnavailableZipCode() throws IOException {
         String name = "task50-zip-" + UUID.randomUUID();
@@ -107,7 +112,8 @@ class UserUpdateTest {
                         30, name, UserPayload.Sex.MALE, unavailableZip
                 );
 
-                UsersClient.HttpResult updated = client.updateUser(
+                UsersClient.HttpResult updated = updateUserWithReport(
+                        client,
                         new UpdateUserRequest(persisted, newValues)
                 );
 
@@ -128,6 +134,7 @@ class UserUpdateTest {
     }
 
     @Test
+    @Issue("N6")
     //Scenario 3: User Update with Missing Required Fields
     void shouldNotUpdateUserWhenRequiredFieldIsMissing() throws IOException {
         String name = "task50-missing-" + UUID.randomUUID();
@@ -151,7 +158,8 @@ class UserUpdateTest {
 
                 // UserPayload uses @JsonInclude(NON_NULL), so sex is omitted from the JSON.
                 UserPayload newValues = new UserPayload(30, name, null, null);
-                UsersClient.HttpResult updated = client.updateUser(
+                UsersClient.HttpResult updated = updateUserWithReport(
+                        client,
                         new UpdateUserRequest(persisted, newValues)
                 );
 
@@ -212,5 +220,30 @@ class UserUpdateTest {
             }
         }
         assertAll("Cleanup for " + name, deletions);
+    }
+
+    @Step("PUT /users: update user")
+    private UsersClient.HttpResult updateUserWithReport(
+            UsersClient client, UpdateUserRequest request
+    ) throws IOException {
+        Allure.addAttachment(
+                "PUT /users - request",
+                "application/json",
+                new ObjectMapper()
+                        .writerWithDefaultPrettyPrinter()
+                        .writeValueAsString(request),
+                ".json"
+        );
+
+        UsersClient.HttpResult response = client.updateUser(request);
+
+        Allure.addAttachment(
+                "PUT /users - response",
+                "text/plain",
+                "HTTP " + response.statusCode() + "\n" + response.body(),
+                ".txt"
+        );
+
+        return response;
     }
 }

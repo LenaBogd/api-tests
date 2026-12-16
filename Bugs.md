@@ -360,11 +360,10 @@ Requirement reference: Task 60, Scenario 2; Swagger DELETE /users — `name` and
 
 ### Evidence
 
-`UserDeletionTest.shouldDeleteUserWithRequiredFieldsOnly`:
-- `Deleted user still exists`: expected `false`, actual `true`.
-- `ZIP was not returned exactly once: 23456`: expected `1`, actual `0`.
-- The JSON above is a reproduction example. The exact outgoing HTTP
-  request body from the recorded test run was not captured.
+UserDeletionTest.shouldDeleteUserWithRequiredFieldsOnly:
+- DELETE request contained name and sex only; response was HTTP 204.
+- The user still existed; ZIP 00009 was not returned (expected 1 occurrence, actual 0).
+- Request JSON and response are attached in Allure.
 
 These checks ran before the test's cleanup block. Web-service logs: not available.
 

@@ -7,6 +7,11 @@ import java.util.List;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.stream.IntStream;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.qameta.allure.Allure;
+import io.qameta.allure.Step;
+import io.qameta.allure.Issue;
+import java.util.Collections;
 
 import java.io.IOException;
 import java.util.UUID;
@@ -74,7 +79,7 @@ class UserCreationTest {
                 null
         );
 
-        UsersClient.HttpResult created = client.createUser(testUser);
+        UsersClient.HttpResult created = createUserWithReport(testUser);
         assertEquals(201, created.statusCode(), created.body());
 
         UsersClient.HttpResult users = client.getUsers();
@@ -97,7 +102,12 @@ class UserCreationTest {
             List<String> availableBefore = zipClient.getAvailableZipCodes();
             assertFalse(availableBefore.isEmpty(), "No available ZIP codes");
 
-            String zipCode = availableBefore.get(0);
+            String zipCode = availableBefore.stream()
+                    .filter(zip -> zip.matches("\\d{5}"))
+                    .filter(zip -> Collections.frequency(availableBefore, zip) == 1)
+                    .findFirst()
+                    .orElseThrow(() ->
+                            new AssertionError("No unique available ZIP code found"));
             testUser = new UserPayload(
                     25,
                     "qa-" + UUID.randomUUID(),
@@ -105,7 +115,7 @@ class UserCreationTest {
                     zipCode
             );
 
-            UsersClient.HttpResult created = client.createUser(testUser);
+            UsersClient.HttpResult created = createUserWithReport(testUser);
             assertEquals(201, created.statusCode(), created.body());
 
             UsersClient.HttpResult users = client.getUsers();
@@ -144,7 +154,7 @@ class UserCreationTest {
                     unavailableZip
             );
 
-            UsersClient.HttpResult created = client.createUser(testUser);
+            UsersClient.HttpResult created = createUserWithReport(testUser);
             assertAll(
                     () -> assertEquals(424, created.statusCode(), created.body()),
                     () -> {
@@ -162,6 +172,7 @@ class UserCreationTest {
     }
 
     @Test
+    @Issue("N4")
     //Scenario #4
     void doesNotCreateUserWithDuplicateNameAndSex() throws IOException {
         testUser = new UserPayload(
@@ -171,7 +182,7 @@ class UserCreationTest {
                 null
         );
 
-        UsersClient.HttpResult firstCreation = client.createUser(testUser);
+        UsersClient.HttpResult firstCreation = createUserWithReport(testUser);
         assertEquals(201, firstCreation.statusCode(), firstCreation.body());
         UsersClient.HttpResult before = client.getUsers();
         assertEquals(200, before.statusCode(), before.body());
@@ -191,7 +202,7 @@ class UserCreationTest {
                 null
         );
 
-        UsersClient.HttpResult secondCreation = client.createUser(duplicate);
+        UsersClient.HttpResult secondCreation = createUserWithReport(duplicate);
         assertAll(
                 () -> assertEquals(
                         400,
@@ -214,5 +225,29 @@ class UserCreationTest {
                     );
                 }
         );
+    }
+
+    @Step("POST /users: create user")
+    private UsersClient.HttpResult createUserWithReport(UserPayload payload)
+            throws IOException {
+        Allure.addAttachment(
+                "POST /users - request",
+                "application/json",
+                new ObjectMapper()
+                        .writerWithDefaultPrettyPrinter()
+                        .writeValueAsString(payload),
+                ".json"
+        );
+
+        UsersClient.HttpResult response = client.createUser(payload);
+
+        Allure.addAttachment(
+                "POST /users - response",
+                "text/plain",
+                "HTTP " + response.statusCode() + "\n" + response.body(),
+                ".txt"
+        );
+
+        return response;
     }
 }

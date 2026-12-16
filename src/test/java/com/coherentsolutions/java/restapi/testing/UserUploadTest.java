@@ -19,6 +19,9 @@ import java.util.HashSet;
 import java.util.Locale;
 import java.util.Set;
 import java.util.stream.IntStream;
+import io.qameta.allure.Allure;
+import io.qameta.allure.Step;
+import io.qameta.allure.Issue;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
 
@@ -28,6 +31,7 @@ class UserUploadTest {
     private static final String BASE_URL =
             System.getProperty("baseUrl", "http://localhost:49000");
 
+    @Step("GET /users: retrieve current users")
     private List<UserPayload> getUsers(UsersClient client) throws IOException {
         UsersClient.HttpResult response = client.getUsers();
         assertEquals(200, response.statusCode(), response.body());
@@ -155,7 +159,7 @@ class UserUploadTest {
                         "Existing user was not created: " + existing.name()
                 );
 
-                UsersClient.HttpResult uploaded = client.uploadUsers(toUpload);
+                UsersClient.HttpResult uploaded = uploadUsersWithReport(client, toUpload);
                 assertEquals(201, uploaded.statusCode(), uploaded.body());
 
                 String body = uploaded.body();
@@ -179,6 +183,7 @@ class UserUploadTest {
 
     @Test
     //Scenario 2: User Upload with Incorrect Zip Code
+    @Issue("N8")
     void shouldNotUploadUsersWithUnavailableZipCode() throws IOException {
         String id = UUID.randomUUID().toString();
         UserPayload existing = new UserPayload(
@@ -212,7 +217,7 @@ class UserUploadTest {
                 );
 
                 UsersClient.HttpResult uploaded =
-                        client.uploadUsers(List.of(valid, invalid));
+                        uploadUsersWithReport(client, List.of(valid, invalid));
 
                 assertAll(
                         () -> assertEquals(
@@ -231,6 +236,7 @@ class UserUploadTest {
 
     @Test
     //Scenario 3: User Upload with Missing Required Field - sex
+    @Issue("N9")
     void shouldNotUploadUsersWhenSexIsMissing() throws IOException {
         String id = UUID.randomUUID().toString();
         UserPayload existing = new UserPayload(
@@ -261,7 +267,7 @@ class UserUploadTest {
                 );
 
                 UsersClient.HttpResult uploaded =
-                        client.uploadUsers(List.of(valid, missingSex));
+                        uploadUsersWithReport(client, List.of(valid, missingSex));
 
                 assertAll(
                         () -> assertEquals(
@@ -279,6 +285,7 @@ class UserUploadTest {
 
     @Test
         //Scenario 3: User Upload with Missing Required Field - name
+    @Issue("N9")
     void shouldNotUploadUsersWhenNameIsMissing() throws IOException {
         String id = UUID.randomUUID().toString();
         UserPayload existing = new UserPayload(
@@ -309,7 +316,7 @@ class UserUploadTest {
                 );
 
                 UsersClient.HttpResult uploaded =
-                        client.uploadUsers(List.of(valid, missingName));
+                        uploadUsersWithReport(client, List.of(valid, missingName));
 
                 assertAll(
                         () -> assertEquals(
@@ -323,5 +330,29 @@ class UserUploadTest {
                 );
             });
         }
+    }
+
+    @Step("POST /users/upload: upload users from JSON file")
+    private UsersClient.HttpResult uploadUsersWithReport(
+            UsersClient client, List<UserPayload> users
+    ) throws IOException {
+        Allure.addAttachment(
+                "POST /users/upload - users.json",
+                "application/json",
+                new ObjectMapper()
+                        .writerWithDefaultPrettyPrinter()
+                        .writeValueAsString(users),
+                ".json"
+        );
+        UsersClient.HttpResult response = client.uploadUsers(users);
+
+        Allure.addAttachment(
+                "POST /users/upload - response",
+                "text/plain",
+                "HTTP " + response.statusCode() + "\n" + response.body(),
+                ".txt"
+        );
+
+        return response;
     }
 }
