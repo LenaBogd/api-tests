@@ -31,7 +31,8 @@ import io.qameta.allure.Allure;
 import io.qameta.allure.Step;
 
 public class ZipCodesTest {
-    private static final String BASE_URL = "http://localhost:49000";
+    private static final String BASE_URL =
+            System.getProperty("baseUrl", "http://localhost:49000");
     private static final String ZIP_CODES_ENDPOINT = "/zip-codes";
     private static final String ZIP_CODES_EXPAND_ENDPOINT = "/zip-codes/expand";
     private UserPayload usedZipTestUser;
