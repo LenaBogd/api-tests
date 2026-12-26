@@ -43,3 +43,15 @@ jobs:
           OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
           OAUTH_CLIENT_SECRET: ${{ secrets.OAUTH_CLIENT_SECRET }}
         run: mvn --batch-mode -DbaseUrl=http://localhost:8082 test
+
+      - name: Generate Allure HTML report
+        if: always()
+        run: mvn --batch-mode allure:report
+
+      - name: Publish Allure HTML report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: allure-report-httpclient
+          path: target/site/allure-maven-plugin/
+          if-no-files-found: error
