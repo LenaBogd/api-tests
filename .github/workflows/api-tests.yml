@@ -56,3 +56,4 @@ jobs:
           name: allure-report
           path: target/site/allure-maven-plugin/
           if-no-files-found: error
+
