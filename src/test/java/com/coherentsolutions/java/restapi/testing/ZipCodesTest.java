@@ -2,16 +2,8 @@ package com.coherentsolutions.java.restapi.testing;
 
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import org.apache.http.HttpHeaders;
-import org.apache.http.HttpStatus;
-import org.apache.http.client.methods.CloseableHttpResponse;
-import org.apache.http.client.methods.HttpGet;
-import org.apache.http.client.methods.HttpPost;
-import org.apache.http.entity.ContentType;
-import org.apache.http.entity.StringEntity;
-import org.apache.http.impl.client.CloseableHttpClient;
-import org.apache.http.impl.client.HttpClients;
-import org.apache.http.util.EntityUtils;
+import io.restassured.RestAssured;
+import io.restassured.response.Response;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -19,13 +11,11 @@ import java.util.stream.IntStream;
 import java.util.Collections;
 import java.util.UUID;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import static org.junit.jupiter.api.Assertions.*;
 import java.util.ArrayList;
-import org.apache.http.client.config.RequestConfig;
 import io.qameta.allure.Issue;
 import io.qameta.allure.Allure;
 import io.qameta.allure.Step;
@@ -37,7 +27,6 @@ public class ZipCodesTest {
     private static final String ZIP_CODES_EXPAND_ENDPOINT = "/zip-codes/expand";
     private UserPayload usedZipTestUser;
 
-    private CloseableHttpClient httpClient;
     private ObjectMapper objectMapper;
 
     private record ZipCodesResult(
@@ -55,51 +44,36 @@ public class ZipCodesTest {
 
     @BeforeEach
     void setUp() {
-        RequestConfig requestConfig = RequestConfig.custom()
-                .setConnectTimeout(5_000)
-                .setConnectionRequestTimeout(5_000)
-                .setSocketTimeout(10_000)
-                .build();
-
-        httpClient = HttpClients.custom()
-                .setDefaultRequestConfig(requestConfig)
-                .build();
         objectMapper = new ObjectMapper();
     }
 
     @AfterEach
     void tearDown() throws IOException {
-        try {
-            if (usedZipTestUser != null) {
-                try (UsersClient usersClient = new UsersClient(BASE_URL)) {
-                    UsersClient.HttpResult users = usersClient.getUsers();
-                    assertEquals(200, users.statusCode(), users.body());
+        if (usedZipTestUser != null) {
+            try (UsersClient usersClient = new UsersClient(BASE_URL)) {
+                UsersClient.HttpResult users = usersClient.getUsers();
+                assertEquals(200, users.statusCode(), users.body());
 
-                    boolean exists = usersClient.parseUsers(users).stream()
-                            .anyMatch(user ->
-                                    usedZipTestUser.name().equals(user.name())
-                                            && usedZipTestUser.sex() == user.sex());
+                boolean exists = usersClient.parseUsers(users).stream()
+                        .anyMatch(user ->
+                                usedZipTestUser.name().equals(user.name())
+                                        && usedZipTestUser.sex() == user.sex());
 
-                    if (exists) {
-                        UsersClient.HttpResult deleted =
-                                usersClient.deleteUser(usedZipTestUser);
-                        assertEquals(204, deleted.statusCode(), deleted.body());
-                        UsersClient.HttpResult afterDeletion = usersClient.getUsers();
-                        assertEquals(200, afterDeletion.statusCode(), afterDeletion.body());
+                if (exists) {
+                    UsersClient.HttpResult deleted =
+                            usersClient.deleteUser(usedZipTestUser);
+                    assertEquals(204, deleted.statusCode(), deleted.body());
+                    UsersClient.HttpResult afterDeletion = usersClient.getUsers();
+                    assertEquals(200, afterDeletion.statusCode(), afterDeletion.body());
 
-                        assertFalse(
-                                usersClient.parseUsers(afterDeletion).stream()
-                                        .anyMatch(user ->
-                                                usedZipTestUser.name().equals(user.name())
-                                                        && usedZipTestUser.sex() == user.sex()),
-                                "Test user remains after DELETE: " + usedZipTestUser.name()
-                        );
-                    }
+                    assertFalse(
+                            usersClient.parseUsers(afterDeletion).stream()
+                                    .anyMatch(user ->
+                                            usedZipTestUser.name().equals(user.name())
+                                                    && usedZipTestUser.sex() == user.sex()),
+                            "Test user remains after DELETE: " + usedZipTestUser.name()
+                    );
                 }
-            }
-        } finally {
-            if (httpClient != null) {
-                httpClient.close();
             }
         }
     }
@@ -133,71 +107,36 @@ public class ZipCodesTest {
 
         String readToken = TokenManager.getInstance(BASE_URL).getReadToken();
 
-        HttpGet request =
-                new HttpGet(BASE_URL + ZIP_CODES_ENDPOINT);
-
-        request.setHeader(
-                HttpHeaders.AUTHORIZATION,
-                "Bearer " + readToken
+        Response response = RestAssured.given()
+                .baseUri(BASE_URL)
+                .auth().oauth2(readToken)
+                .accept("application/json")
+                .when().get(ZIP_CODES_ENDPOINT);
+        int actualStatusCode = response.statusCode();
+        String responseBody = response.asString();
+        Allure.addAttachment(
+                "GET /zip-codes - response",
+                "text/plain",
+                "HTTP " + actualStatusCode + "\n" + responseBody,
+                ".txt"
         );
-
-        request.setHeader(
-                HttpHeaders.ACCEPT,
-                ContentType.APPLICATION_JSON.getMimeType()
-        );
-
-        try (CloseableHttpResponse response =
-                     httpClient.execute(request)) {
-            int actualStatusCode =
-                    response.getStatusLine().getStatusCode();
-
-            String responseBody = "";
-            if (response.getEntity() != null) {
-                responseBody =
-                        EntityUtils.toString(
-                                response.getEntity(),
-                                StandardCharsets.UTF_8
-                        );
-            }
-            Allure.addAttachment(
-                    "GET /zip-codes - response",
-                    "text/plain",
-                    "HTTP " + actualStatusCode + "\n" + responseBody,
-                    ".txt"
-            );
-// GET /zip-codes currently returns 201 (see Bugs.md, Bug N1).
-// Allow state checks to continue; the dedicated GET test still requires 200.
-            if (actualStatusCode != HttpStatus.SC_OK
-                    && actualStatusCode != HttpStatus.SC_CREATED) {
-                throw new IOException(
-                        "GET /zip-codes returned " + actualStatusCode
-                                + ". Response: " + responseBody
-                );
-            }
-
-            if (responseBody.isBlank()) {
-                throw new IOException(
-                        "GET /zip-codes returned an empty body; expected a JSON array"
-                );
-            }
-
-            List<String> zipCodes = objectMapper.readValue(
-                    responseBody,
-                    new TypeReference<List<String>>() {}
-            );
-
-            if (zipCodes == null) {
-                throw new IOException(
-                        "GET /zip-codes returned JSON null; expected a JSON array"
-                );
-            }
-
-            return new ZipCodesResult(
-                    actualStatusCode,
-                    zipCodes,
-                    responseBody
-            );
+        // The older API returned 201 (Bug N1); the dedicated GET test still requires 200.
+        if (actualStatusCode != 200 && actualStatusCode != 201) {
+            throw new IOException(
+                    "GET /zip-codes returned " + actualStatusCode
+                            + ". Response: " + responseBody);
         }
+        if (responseBody.isBlank()) {
+            throw new IOException(
+                    "GET /zip-codes returned an empty body; expected a JSON array");
+        }
+        List<String> zipCodes = objectMapper.readValue(
+                responseBody, new TypeReference<List<String>>() {});
+        if (zipCodes == null) {
+            throw new IOException(
+                    "GET /zip-codes returned JSON null; expected a JSON array");
+        }
+        return new ZipCodesResult(actualStatusCode, zipCodes, responseBody);
     }
 
     @Step("POST /zip-codes/expand: add ZIP codes")
@@ -214,32 +153,24 @@ public class ZipCodesTest {
 
         String writeToken = TokenManager.getInstance(BASE_URL).getWriteToken();
 
-        HttpPost request = new HttpPost(BASE_URL + ZIP_CODES_EXPAND_ENDPOINT);
-        request.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + writeToken);
-        request.setHeader(HttpHeaders.ACCEPT, "application/json");
-        request.setEntity(
-                new StringEntity(requestBody, ContentType.APPLICATION_JSON)
+        Response response = RestAssured.given()
+                .baseUri(BASE_URL)
+                .auth().oauth2(writeToken)
+                .accept("application/json")
+                .contentType("application/json")
+                .body(requestBody)
+                .when().post(ZIP_CODES_EXPAND_ENDPOINT);
+        String body = response.asString();
+        int statusCode = response.statusCode();
+
+        Allure.addAttachment(
+                "POST /zip-codes/expand - response",
+                "text/plain",
+                "HTTP " + statusCode + "\n" + body,
+                ".txt"
         );
 
-        try (CloseableHttpResponse response = httpClient.execute(request)) {
-            String body = response.getEntity() == null
-                    ? ""
-                    : EntityUtils.toString(
-                    response.getEntity(),
-                    StandardCharsets.UTF_8
-            );
-
-            int statusCode = response.getStatusLine().getStatusCode();
-
-            Allure.addAttachment(
-                    "POST /zip-codes/expand - response",
-                    "text/plain",
-                    "HTTP " + statusCode + "\n" + body,
-                    ".txt"
-            );
-
-            return new PostResult(statusCode, body);
-        }
+        return new PostResult(statusCode, body);
     }
 
     @Test
@@ -249,7 +180,7 @@ public class ZipCodesTest {
         ZipCodesResult result = getAvailableZipCodes();
 
         assertEquals(
-                HttpStatus.SC_OK,
+                200,
                 result.statusCode(),
                 "GET /zip-codes should return 200. Actual: "
                         + result.statusCode()
@@ -275,7 +206,7 @@ public class ZipCodesTest {
 
         assertAll(
                 () -> assertEquals(
-                        HttpStatus.SC_CREATED,
+                        201,
                         post.statusCode(),
                         post.rawBody()
                 ),
@@ -396,7 +327,7 @@ public class ZipCodesTest {
 
         assertAll(
                 () -> assertEquals(
-                        HttpStatus.SC_UNAUTHORIZED,
+                        401,
                         statusCode,
                         "Unauthorized POST response: " + responseBody
                 ),
@@ -446,52 +377,43 @@ public class ZipCodesTest {
                 ".json"
         );
 
-        HttpPost request = new HttpPost(BASE_URL + ZIP_CODES_EXPAND_ENDPOINT);
-        request.setHeader(HttpHeaders.ACCEPT, ContentType.APPLICATION_JSON.getMimeType());
-        request.setEntity(new StringEntity(requestBody, ContentType.APPLICATION_JSON));
+        Response response = RestAssured.given()
+                .baseUri(BASE_URL)
+                .accept("application/json")
+                .contentType("application/json")
+                .body(requestBody)
+                .when().post(ZIP_CODES_EXPAND_ENDPOINT);
+        int statusCode = response.statusCode();
+        String body = response.asString();
 
-        try (CloseableHttpResponse response = httpClient.execute(request)) {
-            int statusCode = response.getStatusLine().getStatusCode();
-            String body = response.getEntity() == null
-                    ? ""
-                    : EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8);
+        Allure.addAttachment(
+                "POST /zip-codes/expand - response without token",
+                "text/plain",
+                "HTTP " + statusCode + "\n" + body,
+                ".txt"
+        );
 
-            Allure.addAttachment(
-                    "POST /zip-codes/expand - response without token",
-                    "text/plain",
-                    "HTTP " + statusCode + "\n" + body,
-                    ".txt"
-            );
-
-            return new PostResult(statusCode, body);
-        }
+        return new PostResult(statusCode, body);
     }
 
     @Step("GET /zip-codes: verify request without token is rejected")
     private void assertGetZipCodesWithoutTokenRejected() throws IOException {
-        HttpGet request = new HttpGet(BASE_URL + ZIP_CODES_ENDPOINT);
+        Response response = RestAssured.given()
+                .baseUri(BASE_URL)
+                .when().get(ZIP_CODES_ENDPOINT);
+        int statusCode = response.statusCode();
+        String body = response.asString();
 
-        try (CloseableHttpResponse response = httpClient.execute(request)) {
-            int statusCode = response.getStatusLine().getStatusCode();
-            String body = response.getEntity() == null
-                    ? ""
-                    : EntityUtils.toString(
-                    response.getEntity(),
-                    StandardCharsets.UTF_8
-            );
-
-            Allure.addAttachment(
-                    "GET /zip-codes - response without token",
-                    "text/plain",
-                    "HTTP " + statusCode + "\n" + body,
-                    ".txt"
-            );
-
-            assertEquals(
-                    HttpStatus.SC_UNAUTHORIZED,
-                    statusCode,
-                    "Request without token should return 401. Response: " + body
-            );
-        }
+        Allure.addAttachment(
+                "GET /zip-codes - response without token",
+                "text/plain",
+                "HTTP " + statusCode + "\n" + body,
+                ".txt"
+        );
+        assertEquals(
+                401,
+                statusCode,
+                "Request without token should return 401. Response: " + body
+        );
     }
 }
