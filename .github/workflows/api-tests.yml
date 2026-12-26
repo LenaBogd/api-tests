@@ -1,0 +1,45 @@
+name: API tests
+
+on:
+  push:
+    branches: [task100-ci]
+  workflow_dispatch:
+
+jobs:
+  httpclient:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Start API
+        run: |
+          docker pull coherentsolutions/rest-training:2.0
+          docker run -d --name rest-api -p 8082:8082 coherentsolutions/rest-training:2.0
+          for attempt in {1..30}; do
+            if curl -s -o /dev/null http://localhost:8082/zip-codes; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs rest-api
+          exit 1
+
+      - name: Build test framework
+        run: mvn --batch-mode -DskipTests package
+
+      - name: Run HttpClient tests
+        env:
+          OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+          OAUTH_CLIENT_SECRET: ${{ secrets.OAUTH_CLIENT_SECRET }}
+        run: mvn --batch-mode -DbaseUrl=http://localhost:8082 test
