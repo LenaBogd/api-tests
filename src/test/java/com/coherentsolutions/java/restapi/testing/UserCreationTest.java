@@ -19,7 +19,8 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
 class UserCreationTest {
-    private static final String BASE_URL = "http://localhost:49000";
+    private static final String BASE_URL =
+            System.getProperty("baseUrl", "http://localhost:49000");
 
     private UsersClient client;
     private UserPayload testUser;

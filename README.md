@@ -1,41 +1,31 @@
-# Task 70: Upload Users
+# Task 100: Final Task
 
-**Deadline:** 2 days
+**Deadline:** 1 day
 
-### Prerequisites
+## Prerequisites
 
-Before starting this task, make sure to review the coding examples provided in the "Multipart Upload with Apache HttpClient" tutorial, as well as any related information from previous tasks. This will give you a solid foundation for understanding how to handle multipart uploads with HttpClient.
+- [GitHub Actions documentation](https://docs.github.com/en/actions/writing-workflows)
+- [GitHub Actions: Introduction to CI/CD (video)](https://www.youtube.com/watch?v=e0A2hDObLmg)
 
-### Task Description
+## Task description
 
-Complete the following tasks using the provided requirements and Swagger documentation for the corresponding endpoints:
+1. Use a GitHub account and grant the trainer collaborator access to the repository.
+2. Create a repository containing the existing automated API tests.
+3. Set up a GitHub Actions workflow on `ubuntu-latest`.
+4. Pull and run `coherentsolutions/rest-training:2.0` on port 8082.
+5. Check out the code, set up Java and Maven, build the test framework, run the tests against the API, and publish the HTML test report.
+6. Run the Apache HttpClient implementation until all tests pass, then switch the HTTP implementation to RestAssured and run the same tests until all pass.
+7. Create a pull request with links to both green workflow runs in this README.
 
-1. **Write Tests for User Upload Functionality:**
-   - Develop automated tests to ensure the user upload functionality works according to the specified requirements.
+## Pipeline
 
-2. **Bug Reporting (If Applicable):**
-   - If you encounter any bugs, report them using a standard template. Recommended fields include:
-     - Steps to reproduce the bug
-     - Actual result
-     - Expected result
-     - Logs from the web service (if available)
+The workflow is defined in [`.github/workflows/api-tests.yml`](.github/workflows/api-tests.yml). It uses Java 17 and Maven on an Ubuntu runner, starts the API Docker image on port 8082, runs 25 JUnit tests, generates an Allure HTML report, and publishes that report through GitHub Pages.
 
-### Requirements
+The OAuth credentials are supplied through the repository Actions secrets `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET`. They are not stored in the repository.
 
-**Scenario 1: Successful User Upload**
+## Green workflow results
 
-- **Given**: You are an authorized user.
-- **When**: You send a POST request to the `/users/upload` endpoint with a request body containing a JSON file with an array of users to upload.
-- **Then**: You should receive a 201 response code, all existing users should be replaced with the users from the file, and the response should contain the number of uploaded users.
+- [Apache HttpClient run: 25 passed, 0 failed](https://github.com/LenaBogd/api-tests/actions/runs/51955884927)
+- [RestAssured run: 25 passed, 0 failed](https://github.com/LenaBogd/api-tests/actions/runs/51961822187)
 
-**Scenario 2: User Upload with Incorrect Zip Code**
-
-- **Given**: You are an authorized user.
-- **When**: You send a POST request to the `/users/upload` endpoint with a request body containing a JSON file with an array of users to upload, and at least one user has an incorrect or unavailable zip code.
-- **Then**: You should receive a 424 response code, and the users should not be uploaded.
-
-**Scenario 3: User Upload with Missing Required Fields**
-
-- **Given**: You are an authorized user.
-- **When**: You send a POST request to the `/users/upload` endpoint with a request body containing a JSON file with an array of users to upload, and at least one user has a missing required field.
-- **Then**: You should receive a 409 response code, and the users should not be uploaded.
+Both runs use the `coherentsolutions/rest-training:2.0` image. Earlier findings in [Bugs.md](Bugs.md) describe a different local API run from previous tasks.
