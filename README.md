@@ -19,7 +19,7 @@
 
 ## Pipeline
 
-The workflow is defined in [`.github/workflows/api-tests.yml`](.github/workflows/api-tests.yml). It uses Java 17 and Maven on an Ubuntu runner, starts the API Docker image on port 8082, runs 25 JUnit tests, generates an Allure HTML report, and uploads that report as a workflow artifact.
+The workflow is defined in [`.github/workflows/api-tests.yml`](.github/workflows/api-tests.yml). It uses Java 17 and Maven on an Ubuntu runner, starts the API Docker image on port 8082, runs 25 JUnit tests, generates an Allure HTML report, and publishes that report through GitHub Pages.
 
 The OAuth credentials are supplied through the repository Actions secrets `OAUTH_CLIENT_ID` and `OAUTH_CLIENT_SECRET`. They are not stored in the repository.
 
